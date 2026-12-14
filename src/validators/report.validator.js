@@ -46,6 +46,9 @@ const finalizeReportSchema = Joi.object({
   items: Joi.array().items(resultItemSchema).default([]),
   expectedVersion: Joi.number().integer(),
   reportedOn: Joi.string().trim().allow(''),
+  finalisationPassword: Joi.string().required().messages({
+    'any.required': 'Finalisation password is required',
+  }),
 });
 
 const reopenReportSchema = Joi.object({

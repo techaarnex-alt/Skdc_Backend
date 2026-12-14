@@ -132,7 +132,7 @@ const forgetPassword = async ({ email, username }, req = null) => {
     req,
   });
 
-  // Mask email for privacy (e.g. a***n@cellcited.com)
+  // Mask email for privacy (e.g. a***n@skdc.in)
   const [localPart, domain] = user.email.split('@');
   const maskedLocal = localPart.length <= 2
     ? localPart[0] + '*'

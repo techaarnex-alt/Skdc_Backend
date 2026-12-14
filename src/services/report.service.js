@@ -29,7 +29,7 @@ const { sortTestsByCatalogueOrder } = require('../utils/catalogueOrder');
 
 const generateReportNumber = async (laboratoryId, session = null) => {
   const count = await Report.countDocuments({ laboratoryId }).session(session);
-  return `CCPL-R-${String(count + 1).padStart(4, '0')}`;
+  return `SKDC-R-${String(count + 1).padStart(4, '0')}`;
 };
 
 const actorObjectIdFor = (actor, report, laboratoryId) => {
@@ -600,7 +600,7 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
 
     // Create Invoice with 1 Line Item per Booked Service (NOT per parameter!)
     const invoiceCount = await Invoice.countDocuments({ laboratoryId }).session(session);
-    const invoiceNumber = `CCPL/INV/${String(invoiceCount + 1).padStart(4, '0')}`;
+    const invoiceNumber = `SKDC/INV/${String(invoiceCount + 1).padStart(4, '0')}`;
 
     const [invoice] = await Invoice.create(
       [
@@ -962,6 +962,10 @@ const updateReport = async (laboratoryId, id, data, actor = null, req = null) =>
 };
 
 const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, req = null) => {
+  const finalisationPassword = process.env.SKDC_FINALISATION_PASSWORD || 'SKDC@2027';
+  if (data.finalisationPassword !== finalisationPassword) {
+    throw ApiError.forbidden('Incorrect finalisation password. Report remains in draft.', ERROR_CODES.FORBIDDEN);
+  }
   const report = await Report.findOne({ _id: reportId, laboratoryId });
   if (!report) {
     throw ApiError.notFound('Report not found', ERROR_CODES.NOT_FOUND);
@@ -1101,7 +1105,7 @@ const requestDocument = async (laboratoryId, reportId, options = {}, actor = nul
     ? DOCUMENT_TYPES.REPORT_WITHOUT_LETTERHEAD
     : DOCUMENT_TYPES.REPORT_WITH_LETTERHEAD;
 
-  const fileName = `CCPL-Report-${report.reportNumber}${options.withLetterhead === false ? '-without-letterhead' : ''}.pdf`;
+  const fileName = `SKDC-Report-${report.reportNumber}${options.withLetterhead === false ? '-without-letterhead' : ''}.pdf`;
 
   const document = await Document.create({
     laboratoryId,

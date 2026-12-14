@@ -157,12 +157,12 @@ router.get('/me', authenticate, authController.getMe);
  *               name: { type: string, example: 'Super Administrator' }
  *               fullName: { type: string, example: 'Super Administrator' }
  *               username: { type: string, example: 'admin' }
- *               email: { type: string, example: 'admin@cellcited.com' }
- *               phone: { type: string, example: '9554448906, 6307342505' }
+ *               email: { type: string, example: 'admin@skdc.in' }
+ *               phone: { type: string, example: '7380529916, 8188826799' }
  *               phones: { type: array, items: { type: string } }
  *               phoneNumber: { type: string }
- *               address: { type: string, example: 'Shop No. 17, City Trade Centre' }
- *               authorisedSignatory: { type: string, example: 'Dr. Sanjay Singh, MBBS, MD Pathologist' }
+ *               address: { type: string, example: 'BP Square, Kalyanipuram, Lucknow' }
+ *               authorisedSignatory: { type: string, example: 'Dr. Iqra Sheikh, M.B.B.S., M.D. (Path)' }
  *     responses:
  *       200:
  *         description: User profile updated successfully

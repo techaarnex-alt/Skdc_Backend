@@ -14,7 +14,7 @@ const laboratorySchema = new mongoose.Schema(
       unique: true,
       uppercase: true,
       trim: true,
-      default: 'CCPL',
+      default: 'SKDC',
     },
     address: {
       type: String,

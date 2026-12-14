@@ -24,7 +24,7 @@ const { seedInitialData } = require('../src/utils/seeder');
 
 const runLimsTests = async () => {
   console.log('\n===============================================================');
-  console.log('  CELL CITED PATHOLOGY LAB - LIMS E2E VERIFICATION SUITE');
+  console.log('  SHREE KRISHNA DIAGNOSTIC CENTER - LIMS E2E VERIFICATION SUITE');
   console.log('===============================================================\n');
 
   let passed = 0;

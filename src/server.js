@@ -15,7 +15,7 @@ const startServer = async () => {
     await seedInitialData();
 
     server = app.listen(env.PORT, () => {
-      logger.info(`[Server] Cell Cited Pathology Lab Backend running in ${env.NODE_ENV} mode on port ${env.PORT}`);
+      logger.info(`[Server] Shree Krishna Diagnostic Center backend running in ${env.NODE_ENV} mode on port ${env.PORT}`);
       logger.info(`[Swagger] OpenAPI 3.0 documentation available at http://localhost:${env.PORT}/api-docs`);
       logger.info(`[Swagger] JSON specification available at http://localhost:${env.PORT}/api-docs.json`);
     });

@@ -1,6 +1,6 @@
-# Cell Cited Pathology Lab (CCPL) - Backend API
+# Shree Krishna Diagnostic Center (SKDC) - Backend API
 
-Production-ready backend for **Cell Cited Pathology Lab (CCPL)**, Barabanki.
+Production-ready backend for **Shree Krishna Diagnostic Center (SKDC)**.
 Built with Node.js, Express.js, MongoDB Atlas, Mongoose, and Strict MVC Architecture.
 
 ---
@@ -38,7 +38,7 @@ The backend adheres strictly to the **MVC (Model-View-Controller)** pattern with
 ## 2. Folder Structure
 
 ```text
-Cell_cited_Backend/
+skdc_backend/
 │
 ├── src/
 │   ├── config/
@@ -173,13 +173,13 @@ All operational models carry `laboratoryId` to guarantee laboratory-level data i
 |---|-------|------------|------------------------|
 | 1 | `Laboratory` | `laboratories` | Establishment credentials, letterhead/watermark assets, Barabanki registration. |
 | 2 | `User` | `users` | Staff credentials with bcrypt hashing and RBAC (`administrator`, `pathologist`, `technician`, `receptionist`, `billing`, `read-only auditor`). |
-| 3 | `Patient` | `patients` | Patient demographics (`CCPL-0001`), compound text search indexes on name and mobile. |
+| 3 | `Patient` | `patients` | Patient demographics (`SKDC-0001`), compound text search indexes on name and mobile. |
 | 4 | `Doctor` | `doctors` | Directory of referring clinicians (`DR-001`) with agreed referral percentage. |
 | 5 | `Test` | `tests` | Master catalogue of laboratory investigations with ranges, units, rates, alertable flags. |
 | 6 | `TestGroup` | `testgroups` | Predefined investigation panels (CBC, LFT, RFT, Lipid, Diabetes, Thyroid, etc.). |
-| 7 | `Report` | `reports` | Clinical investigation reports (`CCPL-R-0001`) with frozen patient and doctor snapshots. |
+| 7 | `Report` | `reports` | Clinical investigation reports (`SKDC-R-0001`) with frozen patient and doctor snapshots. |
 | 8 | `ReportItem` | Embedded / `reportitems` | Immutable clinical snapshot of test definition, pricing, observed value, and out-of-range flag. |
-| 9 | `Invoice` | `invoices` | Billing tax invoices (`CCPL/INV/0001`) linked to reports with balance tracking. |
+| 9 | `Invoice` | `invoices` | Billing tax invoices (`SKDC/INV/0001`) linked to reports with balance tracking. |
 | 10 | `Payment` | `payments` | Append-only payment ledger entries with methods (Cash, UPI, Card, Net Banking). |
 | 11 | `Document` | `documents` | PDF render requests and downloadable artifacts with audit trails. |
 | 12 | `AuditEvent` | `auditevents` | Append-only clinical and billing audit logs capturing actor, action, before/after JSON. |
@@ -278,13 +278,13 @@ npm run swagger
 
 ## 9. Environment Variables
 
-Create `.env` in the root of `Cell_cited_Backend`:
+Create `.env` in the root of `skdc_backend`:
 
 ```env
 PORT=5000
 NODE_ENV=development
-MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/cell_cited?retryWrites=true&w=majority
-JWT_SECRET=cell_cited_pathology_lab_super_secret_jwt_key_2026
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/skdc?retryWrites=true&w=majority
+JWT_SECRET=replace_with_a_long_random_secret
 JWT_EXPIRES_IN=1d
 CLIENT_URL=http://localhost:5173,http://localhost:3000
 ```
@@ -298,12 +298,12 @@ CLIENT_URL=http://localhost:5173,http://localhost:3000
 
 ### Installation
 ```bash
-cd Cell_cited_Backend
+cd skdc_backend
 npm install
 ```
 
 ### Seed Default Database Records
-Seeds the default laboratory, administrator account (`admin` / `CCPL@2026`), pathologist, default referring doctors, and curated test catalogue:
+Seeds the default laboratory and administrator account (`admin` / `skdc@2026`).
 ```bash
 npm run seed
 ```

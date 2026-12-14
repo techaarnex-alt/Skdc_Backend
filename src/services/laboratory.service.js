@@ -6,7 +6,7 @@ const { logAuditEvent } = require('./audit.service');
 const getLaboratoryProfile = async (laboratoryId) => {
   let lab = await Laboratory.findById(laboratoryId).lean();
   if (!lab) {
-    lab = await Laboratory.findOne({ code: 'CCPL' }).lean();
+    lab = await Laboratory.findOne({ code: 'SKDC' }).lean();
   }
   if (!lab) {
     throw ApiError.notFound('Laboratory profile not found', ERROR_CODES.NOT_FOUND);
@@ -17,7 +17,7 @@ const getLaboratoryProfile = async (laboratoryId) => {
 const updateLaboratoryProfile = async (laboratoryId, data, actor = null, req = null) => {
   let lab = await Laboratory.findById(laboratoryId);
   if (!lab) {
-    lab = await Laboratory.findOne({ code: 'CCPL' });
+    lab = await Laboratory.findOne({ code: 'SKDC' });
   }
   if (!lab) {
     throw ApiError.notFound('Laboratory profile not found', ERROR_CODES.NOT_FOUND);

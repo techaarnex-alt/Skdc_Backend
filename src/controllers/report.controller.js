@@ -6,7 +6,10 @@ const { qualitativeOptions } = require('../utils/referenceRange');
 const withLegacyOptions = (report) => {
   const value = typeof report.toObject === 'function' ? report.toObject({ virtuals: true }) : report;
   return { ...value, items: (value.items || []).map((item) =>
-    item.resultConfig ? item : { ...item, legacyResultOptions: qualitativeOptions(item.rangeSnapshot, item.inputType) }) };
+    item.resultConfig ? item : {
+      ...item,
+      legacyResultOptions: qualitativeOptions(item.rangeSnapshot, item.inputType, item.testNameSnapshot),
+    }) };
 };
 
 const getReports = catchAsync(async (req, res) => {

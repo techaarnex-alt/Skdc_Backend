@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { PAYMENT_METHODS } = require('../constants/status');
+const { PAYMENT_METHODS, PAYMENT_KINDS } = require('../constants/status');
 
 const paymentSchema = new mongoose.Schema(
   {
@@ -26,6 +26,12 @@ const paymentSchema = new mongoose.Schema(
       required: [true, 'Payment amount is required'],
       min: [0.01, 'Payment amount must be greater than zero'],
     },
+    kind: {
+      type: String,
+      enum: Object.values(PAYMENT_KINDS),
+      default: PAYMENT_KINDS.PAYMENT,
+      index: true,
+    },
     paidAt: {
       type: Date,
       default: Date.now,
@@ -39,6 +45,13 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: '',
+    },
+    // A client-generated UUID lets a retried request safely return the
+    // original transaction instead of recording the amount a second time.
+    clientRequestId: {
+      type: String,
+      trim: true,
+      default: undefined,
     },
     receivedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -58,6 +71,10 @@ const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ laboratoryId: 1, invoiceId: 1 });
 paymentSchema.index({ laboratoryId: 1, paidAt: -1 });
+paymentSchema.index(
+  { laboratoryId: 1, clientRequestId: 1 },
+  { unique: true, sparse: true }
+);
 
 const Payment = mongoose.model('Payment', paymentSchema);
 

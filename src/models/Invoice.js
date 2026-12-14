@@ -58,6 +58,11 @@ const invoiceSchema = new mongoose.Schema(
       min: [0, 'Paid amount cannot be negative'],
       default: 0,
     },
+    refunded: {
+      type: Number,
+      min: [0, 'Refunded amount cannot be negative'],
+      default: 0,
+    },
     balance: {
       type: Number,
       min: [0, 'Balance cannot be negative'],

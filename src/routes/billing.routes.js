@@ -7,6 +7,7 @@ const { ROLES } = require('../constants/roles');
 const {
   createInvoiceSchema,
   recordPaymentSchema,
+  refundPaymentSchema,
   queryInvoiceSchema,
 } = require('../validators/billing.validator');
 
@@ -99,6 +100,15 @@ router.post('/invoices/:id/payments', authenticate, authorize(ROLES.ADMINISTRATO
   validateRequest(recordPaymentSchema),
   billingController.recordPayment
 );
+
+router.get('/invoices/:id/payments', authenticate, billingController.getInvoicePaymentHistory);
+
+router.post('/invoices/:id/refunds', authenticate, authorize(ROLES.ADMINISTRATOR, ROLES.BILLING),
+  validateRequest(refundPaymentSchema),
+  billingController.recordRefund
+);
+
+router.get('/billing/business-report', authenticate, billingController.getBusinessReport);
 
 /**
  * @openapi

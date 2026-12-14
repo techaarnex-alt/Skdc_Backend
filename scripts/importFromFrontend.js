@@ -5,13 +5,13 @@ const { Laboratory, Test, TestGroup, Doctor } = require('../src/models');
 
 const run = async () => {
   await connectDB();
-  const lab = await Laboratory.findOne({ code: 'CCPL' });
+  const lab = await Laboratory.findOne({ code: 'SKDC' });
   if (!lab) {
-    console.error('Laboratory CCPL not found!');
+    console.error('Laboratory SKDC not found!');
     process.exit(1);
   }
 
-  const mainJsxPath = path.resolve(__dirname, '../../Cell cited pathology/Cell cited pathology/src/main.jsx');
+  const mainJsxPath = path.resolve(__dirname, '../../../Shree Krishna Diagnosis Center/src/main.jsx');
   const content = fs.readFileSync(mainJsxPath, 'utf-8');
 
   // Extract DEFAULT_DOCTORS

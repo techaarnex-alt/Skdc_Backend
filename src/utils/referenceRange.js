@@ -7,7 +7,42 @@ const numberFrom = (value) => {
   return numeric.test(text) ? Number(text.replace(/,/g, '')) : null;
 };
 
-const qualitativeOptions = (range, inputType) => {
+// These are the only catalogue investigations that must always be recorded as
+// a qualitative result, irrespective of whether their legacy reference range
+// was populated. Keep this allow-list intentionally narrow.
+const targetedPositiveNegativeTests = new Set([
+  'rh(d) type',
+  'rh(anti-d) type',
+  'rh (anti-d) type',
+  'chikungunya',
+  'chikungunya igm',
+  'chikungunya igg',
+  'dengue ns1',
+  'dengue (card method)',
+  'anti-hav igm',
+  'anti-hav igg',
+  'anti-hav (hepatitis a virus antibody)',
+  'dengue igg',
+  'dengue igm',
+  'dengue igg & igm',
+  'scrub typhus',
+  'scrub typhus igm',
+  'scrub typhus igg',
+  'anti-hav (total hepatitis a antibody)',
+  'aso (anti-streptolysin o) qualitative',
+]);
+
+const normalizeTestName = (value) => String(value ?? '')
+  .trim()
+  .toLowerCase()
+  .replace(/[‐-‒–—]/g, '-')
+  .replace(/\s+/g, ' ');
+
+const qualitativeOptions = (range, inputType, testName = '') => {
+  const normalizedName = normalizeTestName(testName);
+  if (normalizedName === 'abo group') return ['A', 'B', 'O', 'AB'];
+  if (targetedPositiveNegativeTests.has(normalizedName)) return ['Negative', 'Positive'];
+
   const text = String(range ?? '').trim().toLowerCase();
   if (/^(?:non[- ]reactive|reactive)(?:\s*\/\s*(?:non[- ]reactive|reactive))?$/.test(text)) {
     return ['Non-reactive', 'Reactive'];

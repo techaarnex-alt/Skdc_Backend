@@ -7,14 +7,26 @@ const INVOICE_STATUS = {
   PENDING: 'Pending',
   PARTIAL: 'Partial',
   PAID: 'Paid',
+  REFUNDED: 'Refunded',
 };
 
 const PAYMENT_METHODS = {
   CASH: 'Cash',
   UPI: 'UPI',
+  DEBIT_CARD: 'Debit Card',
+  CREDIT_CARD: 'Credit Card',
+  BANK_TRANSFER: 'Bank Transfer',
+  ONLINE_PAYMENT: 'Online Payment',
+  CHEQUE: 'Cheque',
+  // Legacy values are retained so historical transaction records stay valid.
   CARD: 'Card',
   NET_BANKING: 'Net Banking',
   OTHER: 'Other',
+};
+
+const PAYMENT_KINDS = {
+  PAYMENT: 'payment',
+  REFUND: 'refund',
 };
 
 const DOCUMENT_TYPES = {
@@ -27,5 +39,6 @@ module.exports = {
   REPORT_STATUS,
   INVOICE_STATUS,
   PAYMENT_METHODS,
+  PAYMENT_KINDS,
   DOCUMENT_TYPES,
 };

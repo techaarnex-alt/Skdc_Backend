@@ -30,9 +30,36 @@ const getBillingSummary = catchAsync(async (req, res) => {
   return sendSuccess(res, 200, 'Billing summary retrieved successfully', summary);
 });
 
+const getInvoicePaymentHistory = catchAsync(async (req, res) => {
+  const history = await billingService.getInvoicePaymentHistory(
+    req.laboratoryId,
+    req.params.id
+  );
+  return sendSuccess(res, 200, 'Payment history retrieved successfully', history);
+});
+
+const recordRefund = catchAsync(async (req, res) => {
+  const result = await billingService.recordRefund(
+    req.laboratoryId,
+    req.params.id,
+    req.body,
+    req.user,
+    req
+  );
+  return sendSuccess(res, 201, 'Refund recorded successfully', result);
+});
+
+const getBusinessReport = catchAsync(async (req, res) => {
+  const report = await billingService.getBusinessReport(req.laboratoryId, req.query);
+  return sendSuccess(res, 200, 'Business report retrieved successfully', report);
+});
+
 module.exports = {
   getInvoices,
   createInvoice,
   recordPayment,
+  recordRefund,
+  getInvoicePaymentHistory,
+  getBusinessReport,
   getBillingSummary,
 };

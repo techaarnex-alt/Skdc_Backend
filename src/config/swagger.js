@@ -6,13 +6,13 @@ const swaggerOptions = {
   definition: {
     openapi: '3.0.0',
     info: {
-      title: 'Cell Cited Pathology Lab (CCPL) API',
+      title: 'Shree Krishna Diagnostic Center (SKDC) API',
       version: '1.0.0',
       description:
-        'Production-ready REST API for Cell Cited Pathology Lab (CCPL) Barabanki. Features role-based access control, tenant isolation, clinical immutability, frozen referral snapshots, and audit logging.',
+        'Production-ready REST API for Shree Krishna Diagnostic Center (SKDC). Features role-based access control, tenant isolation, clinical immutability, frozen referral snapshots, and audit logging.',
       contact: {
-        name: 'Cell Cited Pathology Lab',
-        email: 'ccpath11@gmail.com',
+        name: 'Shree Krishna Diagnostic Center',
+        email: 'shreekrishnadiagnostic1feb2024@gmail.com',
       },
     },
     servers: [
@@ -70,13 +70,13 @@ const swaggerOptions = {
           required: ['username', 'password'],
           properties: {
             username: { type: 'string', example: 'admin' },
-            password: { type: 'string', example: 'CCPL@2026' },
+            password: { type: 'string', example: 'skdc@2026' },
           },
         },
         ForgetPasswordRequest: {
           type: 'object',
           properties: {
-            email: { type: 'string', format: 'email', example: 'admin@cellcited.com' },
+            email: { type: 'string', format: 'email', example: 'admin@skdc.in' },
             username: { type: 'string', example: 'admin' },
           },
         },
@@ -84,7 +84,7 @@ const swaggerOptions = {
           type: 'object',
           required: ['otp', 'newPassword'],
           properties: {
-            email: { type: 'string', format: 'email', example: 'admin@cellcited.com' },
+            email: { type: 'string', format: 'email', example: 'admin@skdc.in' },
             username: { type: 'string', example: 'admin' },
             otp: { type: 'string', example: '123456' },
             newPassword: { type: 'string', minLength: 6, example: 'NewSecret@2026' },
