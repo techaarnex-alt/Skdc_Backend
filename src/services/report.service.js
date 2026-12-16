@@ -1037,7 +1037,7 @@ const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, r
   return report;
 };
 
-const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, req = null) => {
+const reopenReport = async (laboratoryId, reportId, { reason } = {}, actor = null, req = null) => {
   const report = await Report.findOne({ _id: reportId, laboratoryId });
   if (!report) {
     throw ApiError.notFound('Report not found', ERROR_CODES.NOT_FOUND);
@@ -1054,9 +1054,7 @@ const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, re
     throw ApiError.badRequest('Only finalised reports can be reopened');
   }
 
-  if (!reason || reason.trim().length < 5) {
-    throw ApiError.badRequest('A reasoned justification of at least 5 characters is required to reopen a finalised report');
-  }
+  const reopenReason = String(reason || 'Direct correction edit').trim() || 'Direct correction edit';
 
   const beforeJson = report.toObject();
 
@@ -1067,7 +1065,7 @@ const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, re
   });
   report.reopenedAt = new Date();
   report.reopenedBy = actor?._id || null;
-  report.reopenReason = reason.trim();
+  report.reopenReason = reopenReason;
   await saveReportRevision(report);
 
   await logAuditEvent({
@@ -1077,7 +1075,7 @@ const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, re
     entityType: 'Report',
     entityId: report._id,
     action: 'REOPEN',
-    reason: reason.trim(),
+    reason: reopenReason,
     beforeJson,
     afterJson: report.toObject(),
     req,

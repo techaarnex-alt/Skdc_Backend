@@ -128,7 +128,7 @@ const getCategoryTests = async (laboratoryId, categoryName, query = {}) => {
   const limit = query.limit !== undefined ? Math.max(0, parseInt(query.limit, 10)) : 25; // 0 means show all
   const search = (query.search || '').trim().toLowerCase();
   const testTypeFilter = (query.testType || '').trim().toLowerCase();
-  const statusFilter = (query.status || '').trim().toLowerCase();
+  const sampleTypeFilter = (query.sampleType || '').trim().toLowerCase();
 
   const isAll = !categoryName || categoryName === 'All';
   const groupFilter = buildLabFilter(laboratoryId);
@@ -155,6 +155,7 @@ const getCategoryTests = async (laboratoryId, categoryName, query = {}) => {
         categoryOrder: group.order || 0,
         parameterCount: Array.isArray(t.parameters) ? t.parameters.length : 0,
         status: t.status || 'active',
+        sampleType: t.sampleType || 'Blood',
         isActive: t.isActive !== false && t.status !== 'inactive',
       });
     });
@@ -188,9 +189,9 @@ const getCategoryTests = async (laboratoryId, categoryName, query = {}) => {
     allTests = allTests.filter((t) => (t.testType || '').toLowerCase() === testTypeFilter);
   }
 
-  // Filter by status
-  if (statusFilter && statusFilter !== 'all') {
-    allTests = allTests.filter((t) => (t.status || '').toLowerCase() === statusFilter);
+  // Filter by specimen/sample type.
+  if (sampleTypeFilter && sampleTypeFilter !== 'all') {
+    allTests = allTests.filter((t) => (t.sampleType || 'Blood').toLowerCase() === sampleTypeFilter);
   }
 
   // Sort by order within category, then category order
@@ -336,6 +337,7 @@ const createTest = async (laboratoryId, categoryName, testData, user = null, req
     optional: Boolean(testData.optional),
     alertable: testData.alertable !== false,
     status: testData.status || 'active',
+    sampleType: String(testData.sampleType || 'Blood').trim() || 'Blood',
     orderable: testData.orderable !== false,
     note: testData.note || '',
     source: testData.source || 'user_entry',
@@ -433,6 +435,9 @@ const updateTest = async (laboratoryId, testId, updateData, user = null, req = n
     optional: updateData.optional !== undefined ? Boolean(updateData.optional) : existingTest.optional,
     alertable: updateData.alertable !== undefined ? Boolean(updateData.alertable) : existingTest.alertable,
     status: updateData.status || existingTest.status || 'active',
+    sampleType: updateData.sampleType !== undefined
+      ? (String(updateData.sampleType).trim() || 'Blood')
+      : (existingTest.sampleType || 'Blood'),
     orderable: updateData.orderable !== undefined ? Boolean(updateData.orderable) : existingTest.orderable,
     order: updateData.order !== undefined ? Number(updateData.order) : existingTest.order,
     note: updateData.note !== undefined ? updateData.note : existingTest.note,

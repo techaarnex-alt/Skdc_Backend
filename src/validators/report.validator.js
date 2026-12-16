@@ -52,10 +52,7 @@ const finalizeReportSchema = Joi.object({
 });
 
 const reopenReportSchema = Joi.object({
-  reason: Joi.string().trim().min(5).required().messages({
-    'any.required': 'A clinical reason is required to reopen a finalised report',
-    'string.min': 'Reason must be at least 5 characters long',
-  }),
+  reason: Joi.string().trim().allow('').default('Direct correction edit'),
 });
 
 const documentRequestSchema = Joi.object({
