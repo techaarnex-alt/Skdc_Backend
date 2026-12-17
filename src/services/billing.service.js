@@ -289,6 +289,15 @@ const resolveDateRange = (query = {}) => {
 const amount = (value) => Number(value || 0);
 const sum = (rows, selector) => rows.reduce((total, row) => total + amount(selector(row)), 0);
 
+const getTodayReceived = async (laboratoryId, today = istDateKey(new Date())) => {
+  const payments = await Payment.find({
+    laboratoryId,
+    paidAt: { $gte: startOfIstDay(today), $lte: endOfIstDay(today) },
+  }).select('amount kind').lean();
+  return sum(payments.filter((payment) => payment.kind !== PAYMENT_KINDS.REFUND), (payment) => payment.amount)
+    - sum(payments.filter((payment) => payment.kind === PAYMENT_KINDS.REFUND), (payment) => payment.amount);
+};
+
 const buildInvoiceFilter = async (laboratoryId, query = {}) => {
   const filter = { laboratoryId };
   const { start, end } = resolveDateRange(query);
@@ -471,12 +480,10 @@ const getBusinessReport = async (laboratoryId, query = {}) => {
     row.amount += amount(payment.amount); row.count += 1; staffCollections.set(name, row);
   });
   const today = istDateKey(new Date());
-  const [todayInvoices, todayPayments] = await Promise.all([
+  const [todayInvoices, todayReceived] = await Promise.all([
     Invoice.find({ laboratoryId, issuedAt: { $gte: startOfIstDay(today), $lte: endOfIstDay(today) } }).select('total discount balance').lean(),
-    Payment.find({ laboratoryId, paidAt: { $gte: startOfIstDay(today), $lte: endOfIstDay(today) } }).select('amount kind').lean(),
+    getTodayReceived(laboratoryId, today),
   ]);
-  const todayReceived = sum(todayPayments.filter((payment) => payment.kind !== PAYMENT_KINDS.REFUND), (payment) => payment.amount)
-    - sum(todayPayments.filter((payment) => payment.kind === PAYMENT_KINDS.REFUND), (payment) => payment.amount);
   return {
     range: { start, end },
     overview: {
@@ -552,5 +559,6 @@ module.exports = {
   recordRefund,
   getInvoicePaymentHistory,
   getBusinessReport,
+  getTodayReceived,
   getBillingSummary,
 };

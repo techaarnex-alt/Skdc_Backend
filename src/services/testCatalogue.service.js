@@ -156,6 +156,7 @@ const getCategoryTests = async (laboratoryId, categoryName, query = {}) => {
         parameterCount: Array.isArray(t.parameters) ? t.parameters.length : 0,
         status: t.status || 'active',
         isActive: t.isActive !== false && t.status !== 'inactive',
+        sampleType: t.sampleType || "",
       });
     });
   });
@@ -282,6 +283,7 @@ const getTestById = async (laboratoryId, testId) => {
     category: foundGroup.name,
     categoryId: String(foundGroup._id),
     categoryOrder: foundGroup.order,
+    sampleType: foundTest.sampleType || '',
     parameters: populatedParameters,
     parameterCount: populatedParameters.length,
   };
@@ -338,6 +340,7 @@ const createTest = async (laboratoryId, categoryName, testData, user = null, req
     status: testData.status || 'active',
     orderable: testData.orderable !== false,
     note: testData.note || '',
+    sampleType: String(testData.sampleType || '').trim(),
     source: testData.source || 'user_entry',
     parameters: formattedParameters,
     createdAt: new Date(),
@@ -436,6 +439,9 @@ const updateTest = async (laboratoryId, testId, updateData, user = null, req = n
     orderable: updateData.orderable !== undefined ? Boolean(updateData.orderable) : existingTest.orderable,
     order: updateData.order !== undefined ? Number(updateData.order) : existingTest.order,
     note: updateData.note !== undefined ? updateData.note : existingTest.note,
+    sampleType: updateData.sampleType !== undefined
+      ? String(updateData.sampleType || '').trim()
+      : (existingTest.sampleType || ''),
     parameters: formattedParameters,
     updatedAt: new Date(),
   };
@@ -494,6 +500,7 @@ const updateTest = async (laboratoryId, testId, updateData, user = null, req = n
       groupToSave = cloned;
     } else {
       sourceGroup.tests[testIndex] = updatedTest;
+      sourceGroup.markModified('tests');
       await sourceGroup.save();
     }
 

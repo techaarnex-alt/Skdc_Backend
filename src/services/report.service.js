@@ -9,6 +9,7 @@ const {
   resolveParameterUnit,
   resolveParameterRange,
   parameterId,
+  resultParameters,
 } = require('./catalogueParameters.service');
 const { hydrateCompatibleSpecimenContexts, isItemCompatibleWithSpecimenType } = require('../utils/specimenResolution');
 const { snapshotConfigurations, setObservedValue, recalculate } = require('./parameterConfiguration.service');
@@ -58,9 +59,8 @@ async function hydrateDraftMissingRanges(laboratoryId, report, groups = [], sess
   let changed = false;
   for (const row of missing) {
     const service = serviceById.get(referenceId(row.bookableTestId));
-    const param = Array.isArray(service?.parameters)
-      ? service.parameters.find((p) => parameterId(p) === referenceId(row.parameterDefId))
-      : null;
+    const parameters = resultParameters(service?.parameters);
+    const param = parameters.find(p => parameterId(p) === referenceId(row.parameterDefId));
     const master =
       masters.get(referenceId(row.testId)) ||
       masters.get(referenceId(param?.testId)) ||
@@ -68,14 +68,14 @@ async function hydrateDraftMissingRanges(laboratoryId, report, groups = [], sess
 
     if (!String(row.unitSnapshot || '').trim()) {
       const nextUnit = resolveParameterUnit(param?.unit, master?.unit) ||
-        ((!service?.parameters || service.parameters.length <= 1) ? String(service?.unit || '').trim() : '');
+        ((parameters.length <= 1) ? String(service?.unit || '').trim() : '');
       if (nextUnit) {
         row.unitSnapshot = nextUnit;
         changed = true;
       }
     }
     if (!String(row.rangeSnapshot || '').trim()) {
-      const singleParentRange = (!service?.parameters || service.parameters.length <= 1)
+      const singleParentRange = (parameters.length <= 1)
         ? String(service?.referenceRange || service?.range || '').trim()
         : '';
       const nextRange = resolveParameterRange(param, master, row.unitSnapshot, singleParentRange);
@@ -123,7 +123,7 @@ const getReports = async (laboratoryId, query = {}) => {
   const [reports, total] = await Promise.all([
     Report.find(filter)
       .populate('finalisedBy', 'name role')
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(query.status === REPORT_STATUS.FINAL ? { finalisedAt: -1, _id: -1 } : { createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .lean({ virtuals: true }),
@@ -462,12 +462,16 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
       groupNamesSet.add(group.name);
 
       const serviceId = new mongoose.Types.ObjectId().toString();
+      const leaves = resultParameters(t.parameters).filter(p => p.name);
+      if (t.parameters?.length && !leaves.length) {
+        throw ApiError.badRequest('No valid parameters configured for ' + t.name);
+      }
       const testType = isPanel
         ? 'panel'
-        : t.testType || (Array.isArray(t.parameters) && t.parameters.length > 1 ? 'multi_parameter' : 'single_parameter');
+        : t.testType || (leaves.length > 1 ? 'multi_parameter' : 'single_parameter');
 
-      const params = Array.isArray(t.parameters) && t.parameters.length > 0
-        ? t.parameters
+      const params = leaves.length
+        ? leaves
         : [
             {
               id: String(t.id || t._id || serviceId),
@@ -477,7 +481,7 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
               unit: t.unit || '',
               referenceRange: t.referenceRange || '',
               inputType: t.inputType || 'numeric',
-              defaultResult: t.defaultResult || '',
+              defaultResult: t.defaultResult ?? '',
             },
           ];
 
@@ -526,7 +530,7 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
           testType,
           inputType: p.inputType || t.inputType || 'numeric',
           optional: Boolean(p.optional),
-          value: p.defaultResult || '',
+          value: p.defaultResult ?? '',
           isOutOfRange: false,
           remark: '',
           displayOrder: reportItems.length,
@@ -654,14 +658,51 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
   }
 };
 
+// Work on the loaded document only. A failed validation or a read-only preview
+// must never demote the published report in MongoDB.
+function archiveFinal(report, actor, reason = '') {
+  report.status = REPORT_STATUS.DRAFT;
+  report.finalizedRevisions.push({
+    finalisationReason: report.finalisationReason,
+    isPartial: report.isPartial, finalResultIds: report.finalResultIds?.slice(),
+    reopenReason: reason.trim(), version: report.version, reportedOn: report.reportedOn, finalisedAt: report.finalisedAt,
+    finalisedBy: report.finalisedBy, items: report.items.map((item) => item.toObject()), calculationInputs: report.calculationInputs,
+  });
+  for (const item of report.items) {
+    if (item.collectionVerification) item.collectionVerification = undefined;
+  }
+  report.finalisationReason = undefined;
+  report.isPartial = false;
+  report.finalResultIds = undefined;
+  report.finalisedAt = null;
+  report.finalisedBy = null;
+  report.reopenedAt = new Date();
+  report.reopenedBy = actor?._id || null;
+  report.reopenReason = reason.trim();
+}
+
+function prepareCorrection(report, data, actor) {
+  if (!data.correctFinal) return requireDraft(report);
+  if (![ROLES.ADMINISTRATOR, ROLES.PATHOLOGIST].includes(actor?.role)) {
+    throw ApiError.forbidden('Only a pathologist or administrator can correct a final report.');
+  }
+  if (report.status !== REPORT_STATUS.FINAL || !data.expectedVersion || data.expectedVersion !== report.version) {
+    throw ApiError.conflict('Report changed. Refresh and try again.');
+  }
+  report.$where = { status: REPORT_STATUS.FINAL, version: data.expectedVersion };
+  archiveFinal(report, actor);
+}
+
 const requireDraft = (report) => {
   if (report.status === REPORT_STATUS.FINAL) {
     throw new ApiError(409, 'Reopen the finalized report before editing.', ERROR_CODES.REPORT_IMMUTABLE);
   }
 };
 
+const { setWidal, validateWidal } = require('../utils/widal');
 const applyObservations = (report, inputs, actor) => {
   const rows = new Map(report.items.map((item) => [String(item._id), item]));
+  const changes = [];
   const seen = new Set();
   for (const input of inputs) {
     const row = rows.get(input.reportItemId);
@@ -672,26 +713,45 @@ const applyObservations = (report, inputs, actor) => {
       throw new ApiError(422, 'Invalid, duplicate or conflicting report item identity.', ERROR_CODES.INVALID_INPUT);
     }
     seen.add(input.reportItemId);
-    if (input.override) {
+    if (input.widal) {
+      setWidal(report, row, input);
+    } else if (row.widal && (input.value !== undefined || input.optionIds)) {
+      throw ApiError.badRequest('Edit this result using the Widal grid.');
+    } else if (input.override) {
       if (![ROLES.ADMINISTRATOR, ROLES.PATHOLOGIST].includes(actor?.role)) {
         throw ApiError.forbidden('Only authorized clinicians may override a calculated result.');
       }
       if (!row.formulaSnapshot?.definition || input.value !== undefined || input.optionIds !== undefined) {
         throw ApiError.badRequest('An override requires a configured calculated field.');
       }
-      const { value, reason } = input.override;
-      if (row.formulaSnapshot.definition.outputType === 'numeric' &&
+      const { value, reason, restore } = input.override;
+      if (!reason?.trim() || reason.trim().length < 5) throw ApiError.badRequest('Provide an override reason.');
+      if (restore && !row.calculationOverride) throw ApiError.conflict('No override to restore.');
+      if (!restore && row.formulaSnapshot.disabled) throw ApiError.badRequest('Cannot override a disabled formula.');
+      if (!restore && row.formulaSnapshot.definition.outputType === 'numeric' &&
           (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))) {
         throw ApiError.badRequest('Enter a finite numeric override.');
       }
-      row.calculationOverride = { value, reason, actorId: actor._id, at: new Date() };
-      row.calculationOverrideHistory = [...(row.calculationOverrideHistory || []), row.calculationOverride];
+      const event = { action: restore ? 'RESTORE' : 'OVERRIDE', reason, actorId: actor._id,
+        at: new Date(), previousValue: row.calculationOverride?.value, value };
+      row.calculationOverride = restore ? null : event;
+      changes.push({ row, event });
     } else {
       setObservedValue(row, input);
     }
     if (input.remark !== undefined) row.remark = input.remark.trim();
   }
+  validateWidal(report);
   recalculate(report);
+  for (const { row, event } of changes) {
+    if (event.action === 'OVERRIDE' && row.calculation?.status !== 'OVERRIDDEN') {
+      throw ApiError.badRequest('Resolve the calculation inputs before overriding the result.');
+    }
+    row.calculationOverrideHistory = [...(row.calculationOverrideHistory || []), {
+      ...event, originalCalculatedValue: row.calculation?.automaticValue ?? row.calculation?.value ?? '',
+      value: row.value, formulaVersion: row.formulaSnapshot.version,
+    }];
+  }
 };
 
 const saveReportRevision = async (report) => {
@@ -706,20 +766,22 @@ const saveReportRevision = async (report) => {
   }
 };
 
-const applyApprovedFormulas = async (laboratoryId, reportId, expectedVersion, actor, req, refreshStale = false) =>
+const applyApprovedFormulas = async (laboratoryId, reportId, expectedVersion, actor, req, refreshStale = false, preserveItemIds = [], correctFinal = false) =>
   mongoose.connection.transaction(async (session) => {
     const report = await Report.findOne({ _id: reportId, laboratoryId }).session(session);
     if (!report) throw ApiError.notFound('Report not found.');
-    requireDraft(report);
+    prepareCorrection(report, { correctFinal, expectedVersion }, actor);
     if (report.version !== expectedVersion) throw ApiError.conflict('Report changed. Refresh and try again.');
     const before = refreshStale ? report.toObject() : null;
     const rowsWithEvidence = new Set((report.calculationInputs || []).map((entry) => String(entry.outputItemId)));
-    const eligibleRows = refreshStale ? report.items.filter((row) => !rowsWithEvidence.has(String(row._id))) : report.items;
+    const protectedRows = new Set([...preserveItemIds, ...rowsWithEvidence]);
+    const eligibleRows = report.items.filter(row => !protectedRows.has(String(row._id)));
     const groups = await TestGroup.find({
       $or: [{ laboratoryId }, { laboratoryId: null }, { laboratoryId: { $exists: false } }],
     }).session(session).lean();
     const rangeHydrated = await hydrateDraftMissingRanges(laboratoryId, report, groups, session);
-    const applied = await snapshotConfigurations(laboratoryId, eligibleRows, session, { formulasOnly: true, refreshStale });
+    const issues = {};
+    const applied = await snapshotConfigurations(laboratoryId, eligibleRows, session, { formulasOnly: true, refreshStale, issues });
     const specimenHydrated = hydrateCompatibleSpecimenContexts(report, actorObjectIdFor(actor, report, laboratoryId));
     const staleManualMetadata = report.items.some((item) => !item.formulaSnapshot &&
       (item.calculation != null || (!item.resultConfig && item.resultDisplay != null)));
@@ -730,7 +792,7 @@ const applyApprovedFormulas = async (laboratoryId, reportId, expectedVersion, ac
         entityId: report._id, action: refreshStale ? 'REFRESH_FORMULA_SNAPSHOTS' : 'APPLY_APPROVED_FORMULAS',
         beforeJson: before, afterJson: { applied, rangeHydrated, specimenHydrated, version: report.version }, req, session });
     }
-    return { applied: applied || (specimenHydrated ? 1 : 0) || (rangeHydrated ? 1 : 0), version: report.version, items: report.items };
+    return { issues, status: correctFinal && report.version === expectedVersion ? REPORT_STATUS.FINAL : report.status, applied: applied || (specimenHydrated ? 1 : 0) || (rangeHydrated ? 1 : 0), version: report.version, items: report.items };
   });
 
 const getFormulaPreviews = async (laboratoryId, reportId) => {
@@ -741,12 +803,13 @@ const getFormulaPreviews = async (laboratoryId, reportId) => {
   return configurations.getFormulaPreviews(laboratoryId, report.items);
 };
 
-const previewResults = async (laboratoryId, reportId, inputs) => {
+const previewResults = async (laboratoryId, reportId, inputs, actor, expectedVersion, correctFinal = false) => {
   const report = await Report.findOne({ _id: reportId, laboratoryId });
   if (!report) throw ApiError.notFound('Report not found.');
-  requireDraft(report);
+  prepareCorrection(report, { correctFinal, expectedVersion }, actor);
   hydrateCompatibleSpecimenContexts(report, actorObjectIdFor(null, report, laboratoryId));
-  applyObservations(report, inputs);
+  if (expectedVersion != null && report.version !== expectedVersion) throw ApiError.conflict('Report changed. Refresh and try again.');
+  applyObservations(report, inputs, actor);
   return report.items;
 };
 
@@ -754,7 +817,7 @@ const saveCalculationInputs = async (laboratoryId, reportId, data, actor, req) =
   mongoose.connection.transaction(async (session) => {
     const report = await Report.findOne({ _id: reportId, laboratoryId }).session(session);
     if (!report) throw ApiError.notFound('Report not found.');
-    requireDraft(report);
+    prepareCorrection(report, data, actor);
     if (report.version !== data.expectedVersion) throw ApiError.conflict('Report changed. Refresh and try again.');
     const before = report.toObject();
     const row = report.items.id(data.reportItemId);
@@ -766,6 +829,22 @@ const saveCalculationInputs = async (laboratoryId, reportId, data, actor, req) =
     const source = verified || data.specimenContext;
     const specimenContext = { specimenId: source.specimenId, specimenType: source.specimenType,
       method: source.method, collectedAt: new Date(source.collectedAt).toISOString() };
+    const snapshot = row.formulaSnapshot;
+    if (snapshot?.definition?.requiredContext === 'urine-specimen') {
+      if (![ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR].includes(actor.role)) {
+        throw ApiError.forbidden('An authorized reviewer must verify this urine collection.');
+      }
+      if (!snapshot.collectionType || data.verifiedCollectionType !== snapshot.collectionType ||
+          specimenContext.specimenType.trim().toLowerCase() !== 'urine') {
+        throw ApiError.badRequest('Verify the required urine specimen and collection type.');
+      }
+      row.collectionVerification = {
+        type: data.verifiedCollectionType, specimenContext, formulaId: String(snapshot.formulaId),
+        version: snapshot.version, verifiedBy: actor._id, verifiedAt: new Date(),
+      };
+    } else if (data.verifiedCollectionType) {
+      throw ApiError.badRequest('Collection verification does not match this calculation.');
+    }
     if (verified && row.specimenContext && !sameContext(specimenContext, row.specimenContext)) {
       throw ApiError.badRequest('The target row already has different specimen details. Review it separately.');
     }
@@ -790,8 +869,8 @@ const saveCalculationInputs = async (laboratoryId, reportId, data, actor, req) =
       const binding = row.formulaSnapshot?.bindings.find((item) => item.variable === selection.variable);
       const dependency = row.formulaSnapshot?.definition?.dependencies.find((item) => item.variable === selection.variable);
       const source = report.items.id(selection.reportItemId);
-      const compatible = source && (selectorMatches(binding, source) ||
-        require('../utils/formulaDependency').clinicalIdentityMatches(binding, source, dependency));
+      const compatible = source && binding && (selectorMatches(binding, source) ||
+        (!row.formulaSnapshot.formulaId && require('../utils/formulaDependency').clinicalIdentityMatches(binding, source, dependency)));
       if (!source || String(source._id) === String(row._id) || !['master', 'cross-service'].includes(binding?.sourceType) ||
           !compatible || !sameContext(specimenContext, source.specimenContext)) {
         throw ApiError.badRequest('Selected observation is not a compatible source in this report.');
@@ -831,11 +910,11 @@ const updateResults = async (laboratoryId, reportId, itemsInput = [], actor = nu
     throw ApiError.notFound('Report not found', ERROR_CODES.NOT_FOUND);
   }
 
-  requireDraft(report);
+  const beforeJson = report.toObject();
+  prepareCorrection(report, itemsInput, actor);
   if (itemsInput.expectedVersion != null && itemsInput.expectedVersion !== report.version) {
     throw ApiError.conflict('Report changed. Refresh and try again.');
   }
-  const beforeJson = report.toObject();
   hydrateCompatibleSpecimenContexts(report, actorObjectIdFor(actor, report, laboratoryId));
   applyObservations(report, items, actor);
   await saveReportRevision(report);
@@ -962,42 +1041,55 @@ const updateReport = async (laboratoryId, id, data, actor = null, req = null) =>
 };
 
 const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, req = null) => {
-  const finalisationPassword = process.env.SKDC_FINALISATION_PASSWORD || 'SKDC@2027';
-  if (data.finalisationPassword !== finalisationPassword) {
-    throw ApiError.forbidden('Incorrect finalisation password. Report remains in draft.', ERROR_CODES.FORBIDDEN);
-  }
+  const reason = typeof data.finalisationReason === 'string' ? data.finalisationReason.trim() : '';
+  if (reason.length > 1000) throw ApiError.badRequest('Finalisation reason cannot exceed 1000 characters.');
   const report = await Report.findOne({ _id: reportId, laboratoryId });
   if (!report) {
     throw ApiError.notFound('Report not found', ERROR_CODES.NOT_FOUND);
   }
 
   // Authorization check: Only pathologist or administrator can finalize
-  if (actor && actor.role !== ROLES.PATHOLOGIST && actor.role !== ROLES.ADMINISTRATOR) {
+  if (![ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR].includes(actor?.role)) {
     throw ApiError.forbidden(
       'Only an authorized Pathologist or Administrator can finalize a clinical report',
       ERROR_CODES.FORBIDDEN
     );
   }
 
-  if (report.status === REPORT_STATUS.FINAL) {
+  if (report.status === REPORT_STATUS.FINAL && !data.correctFinal) {
     throw ApiError.conflict('Report is already finalised');
   }
 
-  if (data.expectedVersion && report.version !== data.expectedVersion) {
+  if (data.expectedVersion != null && report.version !== data.expectedVersion) {
     throw ApiError.conflict(
       `Report version conflict. Expected version ${data.expectedVersion}, but current is ${report.version}`
     );
   }
 
   const beforeJson = report.toObject();
+  if (data.correctFinal) prepareCorrection(report, data, actor);
   hydrateCompatibleSpecimenContexts(report, actorObjectIdFor(actor, report, laboratoryId));
   applyObservations(report, data.items || [], actor);
-  const optionalUnresolved = report.items.filter((item) => item.optional && item.formulaSnapshot && !String(item.value ?? '').trim());
+  validateWidal(report, true);
+  const confirmed = data.allowPartial === true && data.confirmPartial === true;
+  const filled = report.items.filter(item => String(item.value ?? '').trim());
+  if (!filled.length) throw ApiError.badRequest('Enter at least one observed result.');
+  if (confirmed) {
+    const invalid = report.items.filter(item =>
+      (item.formulaSnapshot || item.resultConfig?.control === 'calculated') &&
+      !(['CALCULATED', 'OVERRIDDEN'].includes(item.calculation?.status) && String(item.value ?? '').trim()) &&
+      !(item.formulaSnapshot && !item.calculationOverride && item.calculation?.status === 'PENDING_INPUTS' && item.calculation.blankDependency));
+    if (invalid.length) throw ApiError.badRequest('Review calculations before finalising. ' +
+      invalid.map(item => item.testNameSnapshot + ' (' + (item.calculation?.message || 'Unavailable') + ')').join(', '));
+  }
+  const optionalUnresolved = report.items.filter((item) => item.optional && !(confirmed && item.calculation?.blankDependency) && item.formulaSnapshot && !String(item.value ?? '').trim());
   if (optionalUnresolved.some((item) => !String(item.remark ?? '').trim())) {
     throw ApiError.badRequest('Record a reason in the remarks for each unresolved optional calculation before finalizing.');
   }
-  const missingItems = report.items.filter((item) => !item.optional && !String(item.value ?? '').trim());
-  if (missingItems.length > 0) {
+  const missingItems = report.items.filter(item => !item.optional && (!String(item.value ?? '').trim() ||
+    ((item.formulaSnapshot || item.resultConfig?.control === 'calculated') &&
+      !['CALCULATED', 'OVERRIDDEN'].includes(item.calculation?.status))));
+  if (missingItems.length > 0 && !confirmed) {
     const missingNames = missingItems.map((item) => item.testNameSnapshot);
     const calculationIssues = missingItems.filter((item) => item.formulaSnapshot || item.resultConfig?.control === 'calculated')
       .map((item) => item.testNameSnapshot + ' (' + (item.calculation?.message || 'Approved calculation is unavailable') + ')');
@@ -1010,7 +1102,10 @@ const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, r
     );
   }
 
-  report.$where = { status: report.status };
+  if (!data.correctFinal) report.$where = { status: report.status };
+  report.finalisationReason = reason || undefined;
+  report.isPartial = missingItems.length > 0;
+  report.finalResultIds = filled.map(item => String(item._id));
   report.status = REPORT_STATUS.FINAL;
   report.finalisedAt = new Date();
   report.finalisedBy = actor?._id || null;
@@ -1037,13 +1132,13 @@ const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, r
   return report;
 };
 
-const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, req = null) => {
+const reopenReport = async (laboratoryId, reportId, { reason = '', expectedVersion } = {}, actor = null, req = null) => {
   const report = await Report.findOne({ _id: reportId, laboratoryId });
   if (!report) {
     throw ApiError.notFound('Report not found', ERROR_CODES.NOT_FOUND);
   }
 
-  if (actor && actor.role !== ROLES.PATHOLOGIST && actor.role !== ROLES.ADMINISTRATOR) {
+  if (![ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR].includes(actor?.role)) {
     throw ApiError.forbidden(
       'Only an authorized Pathologist or Administrator can reopen a finalised report',
       ERROR_CODES.FORBIDDEN
@@ -1054,20 +1149,13 @@ const reopenReport = async (laboratoryId, reportId, { reason }, actor = null, re
     throw ApiError.badRequest('Only finalised reports can be reopened');
   }
 
-  if (!reason || reason.trim().length < 5) {
-    throw ApiError.badRequest('A reasoned justification of at least 5 characters is required to reopen a finalised report');
+  if (expectedVersion != null && report.version !== expectedVersion) {
+    throw ApiError.conflict('Report changed. Refresh and try again.');
   }
 
   const beforeJson = report.toObject();
 
-  report.status = REPORT_STATUS.DRAFT;
-  report.finalizedRevisions.push({
-    version: report.version, reportedOn: report.reportedOn, finalisedAt: report.finalisedAt,
-    finalisedBy: report.finalisedBy, items: report.items.map((item) => item.toObject()), calculationInputs: report.calculationInputs,
-  });
-  report.reopenedAt = new Date();
-  report.reopenedBy = actor?._id || null;
-  report.reopenReason = reason.trim();
+  archiveFinal(report, actor, reason);
   await saveReportRevision(report);
 
   await logAuditEvent({
@@ -1143,7 +1231,7 @@ const reorderReportItems = async (laboratoryId, reportId, orderedItemIds = [], a
   if (report.status === REPORT_STATUS.FINAL) {
     throw new ApiError(
       409,
-      'Finalised reports are immutable and cannot be reordered. Reopen the report first with an authorized reason.',
+      'Finalised reports are immutable and cannot be reordered. Reopen the report first.',
       ERROR_CODES.REPORT_IMMUTABLE
     );
   }

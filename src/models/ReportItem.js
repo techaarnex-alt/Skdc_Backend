@@ -50,6 +50,13 @@ const reportItemSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    widal: {
+      type: new mongoose.Schema({
+        cells: [{ type: String, enum: ['', '+', '-'] }],
+        result: { type: String, enum: ['', 'Positive', 'Negative'], default: '' },
+      }, { _id: false }),
+      default: undefined,
+    },
     isOutOfRange: {
       type: Boolean,
       default: false,
@@ -101,6 +108,7 @@ const reportItemSchema = new mongoose.Schema(
     formulaSnapshot: Object,
     calculation: Object,
     calculationSourceSelections: Object,
+    collectionVerification: Object,
     specimenContext: {
       type: new mongoose.Schema({
         specimenId: String, specimenType: String, collectedAt: String, method: String,

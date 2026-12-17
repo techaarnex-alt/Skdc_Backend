@@ -161,6 +161,9 @@ const reportSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    finalisationReason: { type: String, trim: true, maxlength: 1000 },
+    isPartial: { type: Boolean, default: false },
+    finalResultIds: { type: [String], default: undefined },
     finalizedRevisions: { type: [Object], default: () => [] },
     reopenedAt: {
       type: Date,

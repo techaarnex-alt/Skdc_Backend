@@ -186,6 +186,7 @@ router.post(
   '/:id/finalize',
   authenticate,
   authorize(ROLES.ADMINISTRATOR, ROLES.PATHOLOGIST),
+  ...require('../middlewares/finalisePassword'),
   validateRequest(finalizeReportSchema),
   reportController.finalizeReport
 );
@@ -195,7 +196,7 @@ router.post(
  * /api/v1/reports/{id}/reopen:
  *   post:
  *     summary: Reopen finalized report for corrections
- *     description: Controlled correction path for finalized reports. Requires authorized role and non-empty clinical justification.
+ *     description: Controlled correction path for finalized reports. Requires an authorized role.
  *     tags:
  *       - Reports
  *     security:
@@ -263,6 +264,8 @@ router.post('/:id/results/preview', authenticate,
 router.post('/:id/results/apply-approved-formulas', authenticate,
   authorize(ROLES.ADMINISTRATOR, ROLES.PATHOLOGIST, ROLES.TECHNICIAN),
   validateRequest(require('joi').object({ expectedVersion: require('joi').number().integer().positive().required(),
+    correctFinal: require('joi').boolean().strict(),
+    preserveItemIds: require('joi').array().items(require('joi').string().hex().length(24)).default([]),
     refreshStale: require('joi').boolean().default(false) })),
   reportController.applyApprovedFormulas);
 

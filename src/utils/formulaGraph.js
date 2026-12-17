@@ -21,13 +21,27 @@ function calculateReport(report) {
     if (!snapshot.definition || !Array.isArray(snapshot.bindings) || snapshot.disabled) {
       return { status: 'DISABLED', message: 'This draft needs an active, approved formula snapshot.' };
     }
-    if (snapshot.definition.requiredContext) {
+    const requiredContext = snapshot.definition.requiredContext;
+    const verification = row.collectionVerification;
+    const verifiedUrine = requiredContext === 'urine-specimen' && snapshot.formulaId &&
+      ['spot', '24-hour'].includes(snapshot.collectionType) && verification?.type === snapshot.collectionType &&
+      verification.verifiedBy && verification.verifiedAt && verification.version === snapshot.version &&
+      verification.formulaId === String(snapshot.formulaId) &&
+      row.specimenContext?.specimenType?.trim().toLowerCase() === 'urine' &&
+      sameContext(row.specimenContext, verification.specimenContext);
+    if (requiredContext && !verifiedUrine) {
       return { status: 'REVIEW_REQUIRED', message: 'The laboratory must verify the required collection metadata for this formula.' };
     }
     visiting.add(key);
     const values = Object.create(null);
     const sourceIds = {};
     const dependencyIssues = [];
+    const blankSources = [];
+    const externalBlanks = [];
+    function trackBlank(candidate, upstream) {
+      if (upstream?.blankDependency || (!upstream && candidate.resultConfig?.control !== 'calculated' &&
+          !String(candidate.value ?? '').trim())) blankSources.push(rowKey(candidate));
+    }
     for (const dependency of snapshot.definition.dependencies) {
       const binding = snapshot.bindings.find((item) => item.variable === dependency.variable);
       const label = binding?.sourceName || dependency.variable;
@@ -46,26 +60,28 @@ function calculateReport(report) {
           continue;
         }
         const sameScope = (candidate) =>
+          (!candidate.patientId || !row.patientId || String(candidate.patientId) === String(row.patientId)) &&
           rowKey(candidate) !== key &&
           sameContext(row.specimenContext, candidate.specimenContext) &&
           ((candidate.laboratoryId && row.laboratoryId ? String(candidate.laboratoryId) === String(row.laboratoryId) : true) &&
           (candidate.reportId && row.reportId ? String(candidate.reportId) === String(row.reportId) : true));
         const hasExactBooked = binding.sourceType !== 'required-measurement' &&
           report.items.some((candidate) => sameScope(candidate) && selectorMatches(binding, candidate));
-        const matches = binding.sourceType === 'required-measurement' ? [] : report.items.filter((candidate) =>
+        const booked = binding.sourceType === 'required-measurement' ? [] : report.items.filter((candidate) =>
           sameScope(candidate) &&
-          (candidate.formulaSnapshot || String(candidate.value ?? '').trim() !== '') &&
-          (hasExactBooked ? selectorMatches(binding, candidate) : clinicalIdentityMatches(binding, candidate, dependency)));
-        const bookedWithoutValue = !matches.length && binding.sourceType !== 'required-measurement' && (hasExactBooked ||
-          report.items.some((candidate) => sameScope(candidate) && clinicalIdentityMatches(binding, candidate, dependency)));
+          (hasExactBooked || snapshot.formulaId ? selectorMatches(binding, candidate) : clinicalIdentityMatches(binding, candidate, dependency)));
+        const matches = booked.filter(candidate => candidate.formulaSnapshot || String(candidate.value ?? '').trim());
         const selected = row.calculationSourceSelections?.[dependency.variable];
-        const compatible = selected ? matches.filter((candidate) => rowKey(candidate) === selected) : matches;
+        const compatible = selected ? booked.filter((candidate) => rowKey(candidate) === selected) : matches;
         if (selected && !compatible.length) {
           dependencyIssues.push({ variable: dependency.variable, message: 'Previously selected observation is unavailable for ' + label + '.' });
           continue;
         }
         const evidence = (report.calculationInputs || []).find((entry) => String(entry.outputItemId) === key &&
           entry.variable === dependency.variable && sameContext(row.specimenContext, entry.specimenContext));
+        if (!selected && !matches.length && !evidence) {
+          compatible.push(...booked);
+        }
         if (compatible.length > 1) {
           const ambiguous = { status: 'AMBIGUOUS_INPUT', message: 'Multiple compatible observations for ' + dependency.variable + '.',
             variable: dependency.variable, candidates: compatible.map((candidate) => rowKey(candidate)), value: '' };
@@ -76,6 +92,8 @@ function calculateReport(report) {
         if (compatible.length === 1) {
           const [candidate] = compatible;
           const upstream = resolve(candidate);
+          trackBlank(candidate, upstream);
+          if (!upstream && !String(candidate.value ?? '').trim()) externalBlanks.push(label);
           if (upstream && ['AMBIGUOUS_INPUT', 'REVIEW_REQUIRED'].includes(upstream.status)) {
             visiting.delete(key);
             results.set(key, upstream);
@@ -88,8 +106,6 @@ function calculateReport(report) {
           sourceIds[dependency.variable] = String(evidence._id);
           values[dependency.variable] = { value: evidence.value, unit: evidence.unit,
             label: binding.sourceName, parameterId: binding.parameterId || binding.masterTestId };
-        } else if (bookedWithoutValue) {
-          dependencyIssues.push({ variable: dependency.variable, message: 'Enter ' + label + ' in Result Entry.' });
         } else {
           dependencyIssues.push({ variable: dependency.variable, message: 'Waiting for a booked measurement with matching specimen details for ' + label + '.' });
         }
@@ -102,7 +118,7 @@ function calculateReport(report) {
       const exact = bookedRows.filter((candidate) =>
         referenceId(binding?.parameterId) && referenceId(candidate.parameterDefId) === referenceId(binding.parameterId));
       // A catalogue edit can replace the parameter ID while keeping the same measurement.
-      const candidates = exact.length ? exact : bookedRows.filter((candidate) =>
+      const candidates = exact.length || snapshot.formulaId ? exact : bookedRows.filter((candidate) =>
         rowKey(candidate) !== key &&
         clinicalIdentityMatches({ ...binding, sourceType: 'local' }, candidate, dependency));
       if (candidates.length !== 1) {
@@ -111,11 +127,13 @@ function calculateReport(report) {
         continue;
       }
       const [candidate] = candidates;
-      if (row.specimenContext && candidate.specimenContext && !sameContext(row.specimenContext, candidate.specimenContext)) {
+      if ((requiredContext && !candidate.specimenContext) ||
+          (row.specimenContext && candidate.specimenContext && !sameContext(row.specimenContext, candidate.specimenContext))) {
         dependencyIssues.push({ variable: dependency.variable, message: 'Incompatible specimen details for ' + label + '.' });
         continue;
       }
       const upstream = resolve(candidate);
+      trackBlank(candidate, upstream);
       if (upstream?.status === 'REVIEW_REQUIRED' && upstream.message === 'Circular calculation.') {
         visiting.delete(key);
         results.set(key, upstream);
@@ -132,19 +150,24 @@ function calculateReport(report) {
     } : { ...calculate(snapshot.definition, values, {
       targetUnit: row.unitSnapshot, outputDecimalPlaces: snapshot.outputDecimalPlaces,
     }), inputs: values, sourceIds };
+    if (!dependencyIssues.length && blankSources.length && result.status === 'PENDING_INPUTS') {
+      if (externalBlanks.length) result.message = 'Enter ' + externalBlanks.join(', ') + ' in Result Entry.';
+      result.blankDependency = true;
+      result.blankSourceIds = blankSources;
+    }
     results.set(key, result);
     visiting.delete(key);
     return result;
   }
   function resolve(row) {
     const calculated = derive(row);
-    if (!row.calculationOverride || !row.formulaSnapshot?.definition || calculated?.status === 'DISABLED') return calculated;
+    if (!row.calculationOverride || calculated?.status !== 'CALCULATED') return calculated;
     const { value, inputSignature } = row.calculationOverride;
     const signature = JSON.stringify([calculated?.inputs, calculated?.sourceIds]);
     if (inputSignature != null && inputSignature !== signature) {
       return { ...calculated, status: 'REVIEW_REQUIRED', message: 'Calculation inputs changed after override. Review the override.', value: '', raw: undefined };
     }
-    return { ...calculated, status: 'OVERRIDDEN', value, unit: row.unitSnapshot,
+    return { ...calculated, automaticValue: calculated?.value ?? '', status: 'OVERRIDDEN', value, unit: row.unitSnapshot,
       ...(inputSignature == null ? { overrideInputSignature: signature } : {}),
       raw: row.formulaSnapshot.definition.outputType === 'numeric' ? Number(value) : value };
   }

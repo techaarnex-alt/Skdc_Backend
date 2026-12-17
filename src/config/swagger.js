@@ -193,8 +193,8 @@ const swaggerOptions = {
         },
         ReopenReportRequest: {
           type: 'object',
-          required: ['reason'],
           properties: {
+            expectedVersion: { type: 'integer', minimum: 1 },
             reason: {
               type: 'string',
               example: 'Pathologist request: Repeat blood count sample required to verify low platelet count observation.',

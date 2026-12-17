@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Patient = require('../models/Patient');
 const Report = require('../models/Report');
 const Invoice = require('../models/Invoice');
+const { getTodayReceived } = require('./billing.service');
 const { REPORT_STATUS } = require('../constants/status');
 
 const getReportReadyNotifications = (laboratoryId) =>
@@ -49,6 +50,7 @@ const getDashboardStats = async (laboratoryId) => {
     patientCount,
     reportStats,
     billingStats,
+    todayReceived,
     recentReports,
   ] = await Promise.all([
     Patient.countDocuments({ laboratoryId, isActive: true }),
@@ -78,6 +80,7 @@ const getDashboardStats = async (laboratoryId) => {
         },
       },
     ]),
+    getTodayReceived(laboratoryId),
     Report.find({ laboratoryId })
       .populate('patientId', 'patientNumber title name')
       .sort({ createdAt: -1 })
@@ -97,6 +100,7 @@ const getDashboardStats = async (laboratoryId) => {
       totalReports: reportAgg.totalReports,
       totalBilled: billingAgg.totalBilled,
       totalCollected: billingAgg.totalCollected,
+      todayReceived,
       totalOutstanding: billingAgg.totalOutstanding,
     },
     recentReports,

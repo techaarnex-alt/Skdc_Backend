@@ -1,7 +1,12 @@
 const { listDependencyCandidates } = require('../services/dependencyCandidates.service');
-const { parameterId, withEffectiveParameterUnits } = require('../services/catalogueParameters.service');
+const { parameterId, resultParameters, withEffectiveParameterUnits } = require('../services/catalogueParameters.service');
 const { aliasesForDependency, normalizeClinicalName } = require('../utils/formulaDependency');
 const { matchFormulaTarget } = require('../utils/formulaTargets');
+// Approvals configure sources. Collection evidence must still be verified on each draft.
+function requiresUnsupportedContext(key, definition) {
+  if (['uacr', 'urine-albumin-24h'].includes(key)) return definition.requiredContext !== 'urine-specimen';
+  return key === 'egfr' || Boolean(definition.requiredContext);
+}
 const router = require('express').Router({ mergeParams: true });
 const Joi = require('joi');
 const mongoose = require('mongoose');
@@ -67,7 +72,7 @@ const resolveTarget = async (req, session) => {
   if (!service && mongoose.isValidObjectId(testId)) {
     service = await Test.findOne({ ...filter, _id: testId }).session(session).lean();
   }
-  const parameters = service?.parameters?.length ? service.parameters : service ? [{ ...service, id: 'primary' }] : [];
+  const parameters = service?.parameters?.length ? resultParameters(service.parameters) : service ? [{ ...service, id: 'primary' }] : [];
   const resolved = await withEffectiveParameterUnits(req.laboratoryId, parameters, session);
   const parameter = resolved.find((item) => parameterId(item) === paramId);
   if (!parameter) throw ApiError.notFound('Catalogue parameter not found.');
@@ -150,7 +155,7 @@ router.get('/formula-suggestions', read(async (_, req, target) => {
     blockedReason: definition.name + ' needs an approved and enabled version before assignment.',
     needsFormulaActivation: true,
   };
-  const blockedReason = definition.requiredContext || ['egfr', 'uacr', 'urine-albumin-24h'].includes(formula.key)
+  const blockedReason = requiresUnsupportedContext(formula.key, definition)
     ? 'Verified collection metadata is required before this formula can be assigned.'
     : targetUnitError(definition, target.parameter.unit);
   const bindings = [];
@@ -258,8 +263,11 @@ async function validateFormula(req, assignment, target, session) {
   const record = await Formula.findOne({ laboratoryId: req.laboratoryId, _id: assignment.formulaId }).session(session).lean();
   const version = record?.versions.find((item) => item.number === assignment.version && item.approvedAt);
   if (!version || record.activeVersion !== assignment.version) throw ApiError.badRequest('Select an active, approved formula version.');
-  if (version.definition.requiredContext || ['egfr', 'uacr', 'urine-albumin-24h'].includes(record.key)) {
+  if (requiresUnsupportedContext(record.key, version.definition)) {
     throw ApiError.badRequest('This formula requires verified collection metadata before it can be assigned.');
+  }
+  if (version.definition.requiredContext === 'urine-specimen') {
+    assignment.collectionType = record.key === 'urine-albumin-24h' ? '24-hour' : 'spot';
   }
   const dependencies = version.definition.dependencies;
   if (assignment.bindings.length !== dependencies.length || new Set(assignment.bindings.map((item) => item.variable)).size !== dependencies.length) {
@@ -320,7 +328,7 @@ router.patch('/formula-config', ...write('FORMULA_DRAFT', { formula: formula.req
   if (req.body.formula) await validateFormula(req, req.body.formula, target, session);
   draft.formula = req.body.formula;
 }));
-router.post('/approve-config', authorize(ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR), ...write('APPROVE_CONFIGURATION', {}, async (req, draft, target, session, config) => {
+async function approveConfiguration(req, draft, target, session, config) {
   if (!draft.result && !draft.formula) throw ApiError.badRequest('Save a draft first.');
   if (['select', 'radio', 'multi-select'].includes(draft.result?.control) && !draft.result.options.some((item) => item.isActive)) {
     throw ApiError.badRequest('Add an active option before approval.');
@@ -358,5 +366,9 @@ router.post('/approve-config', authorize(ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR)
   config.approvedAt = new Date();
   config.approvalHistory.push({ revision: config.isNew ? 0 : config.__v + 1, configuration: structuredClone(draft),
     approvedAt: config.approvedAt, approvedBy: config.approvedBy });
-}));
+}
+router.post('/approve-config', authorize(ROLES.PATHOLOGIST, ROLES.ADMINISTRATOR),
+  ...write('APPROVE_CONFIGURATION', {}, approveConfiguration));
 module.exports = router;
+module.exports.approveConfiguration = approveConfiguration;
+module.exports.resolveTarget = resolveTarget;

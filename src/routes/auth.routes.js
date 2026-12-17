@@ -9,6 +9,54 @@ const {
   resetPasswordSchema,
   updateProfileSchema,
 } = require('../validators/auth.validator');
+const env = require('../config/env');
+const ApiError = require('../utils/ApiError');
+const rateLimit = require('express-rate-limit');
+
+const credentialLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 20, skipSuccessfulRequests: true,
+  message: { success: false, message: 'Too many attempts. Try again later.' },
+});
+
+function cookieRequest(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  const origin = req.get('Origin');
+  // A custom header forces a preflight for cross-origin cookie requests.
+  // Keep JSON login and bearer-only logout compatible with existing clients.
+  const legacy = (req.path.endsWith('/login') && req.is('application/json')) ||
+    (req.path.endsWith('/logout') && !req.headers.cookie && req.get('Authorization'));
+  if ((origin && !env.CLIENT_URL.includes(origin)) ||
+      (!legacy && req.get('X-SKDC-CSRF') !== '1')) {
+    return next(ApiError.forbidden('Untrusted authentication request'));
+  }
+  next();
+}
+
+/**
+ * @openapi
+ * /api/v1/auth/refresh:
+ *   post:
+ *     summary: Rotate the HttpOnly cookie and issue a 15-minute access token
+ *     tags: [Authentication]
+ *     parameters:
+ *       - { name: X-SKDC-CSRF, in: header, required: true, schema: { type: string, enum: ['1'] } }
+ *     responses:
+ *       200: { description: Rotated refresh cookie and new access token }
+ *       401: { description: Session invalid or expired }
+ *       403: { description: Untrusted request }
+ *       409: { description: Concurrent rotation }
+ * /api/v1/auth/activity:
+ *   post:
+ *     summary: Record foreground user interaction within an active session
+ *     tags: [Authentication]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Session deadlines }
+ *       401: { description: Session invalid or expired }
+ */
+router.post('/refresh', cookieRequest, authController.refresh);
+router.post('/activity', authenticate, authController.activity);
+router.post(['/forget-password', '/forgot-password', '/password-reset', '/reset-password', '/change-password'], credentialLimit);
 
 /**
  * @openapi
@@ -38,13 +86,15 @@ const {
  *             schema:
  *               $ref: '#/components/schemas/StandardErrorResponse'
  */
-router.post('/login', validateRequest(loginSchema), authController.login);
+router.post('/login', cookieRequest, credentialLimit, validateRequest(loginSchema), authController.login);
 
 /**
  * @openapi
  * /api/v1/auth/logout:
  *   post:
  *     summary: User logout
+ *     parameters:
+ *       - { name: X-SKDC-CSRF, in: header, required: true, schema: { type: string, enum: ['1'] } }
  *     description: Invalidate active user session and log audit event.
  *     tags:
  *       - Authentication
@@ -58,7 +108,7 @@ router.post('/login', validateRequest(loginSchema), authController.login);
  *             schema:
  *               $ref: '#/components/schemas/StandardSuccessResponse'
  */
-router.post('/logout', optionalAuth, authController.logout);
+router.post('/logout', cookieRequest, optionalAuth, authController.logout);
 
 /**
  * @openapi

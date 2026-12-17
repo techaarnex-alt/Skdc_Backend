@@ -23,11 +23,17 @@ const resultItemSchema = Joi.object({
   bookedServiceId: Joi.string().trim().allow(null, ''),
   parameterDefId: Joi.string().trim().allow(null, ''),
   testName: Joi.string().trim(),
+  widal: Joi.object({
+    cells: Joi.array().items(Joi.string().valid('', '+', '-')).length(6).required(),
+    result: Joi.string().valid('', 'Positive', 'Negative').default(''),
+  }),
   value: Joi.alternatives().try(
     Joi.string().trim().allow(''),
     Joi.number().custom((val, helpers) => (Number.isFinite(val) ? String(val) : helpers.error('any.invalid')))
   ),
-  override: Joi.object({ value: Joi.string().trim().min(1).max(100).required(),
+  override: Joi.object({ restore: Joi.boolean().valid(true),
+    value: Joi.when('restore', { is: Joi.valid(true).required(), then: Joi.forbidden(),
+      otherwise: Joi.string().trim().min(1).max(100).required() }),
     reason: Joi.string().trim().min(5).max(1000).required() }),
   optionIds: Joi.array().items(Joi.string().max(80)).max(100),
   unit: Joi.string().trim().allow(''),
@@ -36,6 +42,7 @@ const resultItemSchema = Joi.object({
 });
 
 const updateResultsSchema = Joi.object({
+  correctFinal: Joi.boolean().strict(),
   expectedVersion: Joi.number().integer().positive(),
   items: Joi.array().items(resultItemSchema).required().messages({
     'any.required': 'Results items array is required',
@@ -43,19 +50,18 @@ const updateResultsSchema = Joi.object({
 });
 
 const finalizeReportSchema = Joi.object({
+  correctFinal: Joi.boolean().strict(),
+  allowPartial: Joi.boolean().strict().default(false),
+  confirmPartial: Joi.boolean().strict().default(false),
   items: Joi.array().items(resultItemSchema).default([]),
   expectedVersion: Joi.number().integer(),
   reportedOn: Joi.string().trim().allow(''),
-  finalisationPassword: Joi.string().required().messages({
-    'any.required': 'Finalisation password is required',
-  }),
+  finalisationReason: Joi.string().trim().max(1000).empty(''),
 });
 
 const reopenReportSchema = Joi.object({
-  reason: Joi.string().trim().min(5).required().messages({
-    'any.required': 'A clinical reason is required to reopen a finalised report',
-    'string.min': 'Reason must be at least 5 characters long',
-  }),
+  expectedVersion: Joi.number().integer().positive(),
+  reason: Joi.string().trim().allow(''),
 });
 
 const documentRequestSchema = Joi.object({
@@ -99,9 +105,11 @@ const reorderReportItemsSchema = Joi.object({
 });
 
 const calculationInputsSchema = Joi.object({
+  correctFinal: Joi.boolean().strict(),
   expectedVersion: Joi.number().integer().positive().required(),
   reportItemId: Joi.string().hex().length(24).required(),
   sameSpecimenItemIds: Joi.array().items(Joi.string().hex().length(24)).unique().max(100).default([]),
+  verifiedCollectionType: Joi.string().valid('spot', '24-hour'),
   existingSpecimenRowId: Joi.string().hex().length(24),
   specimenContext: Joi.object({
     specimenId: Joi.string().trim().max(100).required(),

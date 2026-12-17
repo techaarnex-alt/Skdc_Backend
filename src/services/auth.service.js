@@ -1,6 +1,5 @@
-const jwt = require('jsonwebtoken');
+const sessions = require('./session.service');
 const crypto = require('crypto');
-const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 const ERROR_CODES = require('../constants/errorCodes');
 const User = require('../models/User');
@@ -8,22 +7,7 @@ const Laboratory = require('../models/Laboratory');
 const { logAuditEvent } = require('./audit.service');
 const emailService = require('./email.service');
 
-const signToken = (user) => {
-  return jwt.sign(
-    {
-      id: user._id,
-      username: user.username,
-      role: user.role,
-      laboratoryId: user.laboratoryId,
-    },
-    env.JWT_SECRET,
-    {
-      expiresIn: env.JWT_EXPIRES_IN,
-    }
-  );
-};
-
-const login = async (username, password, req = null) => {
+const login = async (username, password, req, res) => {
   const clean = String(username || '').toLowerCase().trim();
   const query = clean.includes('@')
     ? { email: clean }
@@ -45,7 +29,7 @@ const login = async (username, password, req = null) => {
   user.lastLoginAt = new Date();
   await user.save();
 
-  const token = signToken(user);
+  const credentials = await sessions.start(req, res, user);
 
   await logAuditEvent({
     laboratoryId: user.laboratoryId._id || user.laboratoryId,
@@ -66,7 +50,7 @@ const login = async (username, password, req = null) => {
       role: user.role,
       laboratory: user.laboratoryId,
     },
-    token,
+    ...credentials,
   };
 };
 
@@ -108,7 +92,7 @@ const forgetPassword = async ({ email, username }, req = null) => {
   }
 
   // Generate 6-digit numeric OTP
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = crypto.randomInt(100000, 1000000).toString();
   const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
 
   user.resetPasswordOtp = hashedOtp;
@@ -185,6 +169,7 @@ const resetPassword = async ({ email, username, otp, newPassword }, req = null) 
   user.resetPasswordOtp = undefined;
   user.resetPasswordExpires = undefined;
   await user.save();
+  await sessions.revokeUser(user._id);
 
   await logAuditEvent({
     laboratoryId: user.laboratoryId,
@@ -204,32 +189,9 @@ const resetPassword = async ({ email, username, otp, newPassword }, req = null) 
 };
 
 const resetPasswordLoggedIn = async ({ authHeader, oldPassword, newPassword, confirmPassword, reqUser }, req = null) => {
-  let user = reqUser;
-
-  // 1. Check and verify token if user not already attached to req
-  if (!user) {
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw ApiError.unauthorized('Authentication token is required to reset password for logged-in user', ERROR_CODES.UNAUTHORIZED);
-    }
-    const token = authHeader.split(' ')[1];
-    let decoded;
-    try {
-      decoded = jwt.verify(token, env.JWT_SECRET);
-    } catch (err) {
-      if (err.name === 'TokenExpiredError') {
-        throw ApiError.unauthorized('Session has expired, please log in again', ERROR_CODES.UNAUTHORIZED);
-      }
-      throw ApiError.unauthorized('Invalid authentication token', ERROR_CODES.UNAUTHORIZED);
-    }
-    user = await User.findById(decoded.id).select('+password');
-    if (!user || !user.isActive) {
-      throw ApiError.unauthorized('User account not found or deactivated', ERROR_CODES.UNAUTHORIZED);
-    }
-  } else {
-    if (!user.password) {
-      user = await User.findById(user._id).select('+password');
-    }
-  }
+  const verified = reqUser || (await sessions.verify(authHeader)).user;
+  const user = await User.findById(verified._id).select('+password');
+  if (!user?.isActive) throw ApiError.unauthorized();
 
   // 2. Validate input fields
   if (!oldPassword) {
@@ -255,6 +217,7 @@ const resetPasswordLoggedIn = async ({ authHeader, oldPassword, newPassword, con
   user.resetPasswordOtp = undefined;
   user.resetPasswordExpires = undefined;
   await user.save();
+  await sessions.revokeUser(user._id);
 
   await logAuditEvent({
     laboratoryId: user.laboratoryId,
@@ -392,5 +355,4 @@ module.exports = {
   forgetPassword,
   resetPassword,
   resetPasswordLoggedIn,
-  signToken,
 };

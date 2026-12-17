@@ -191,7 +191,11 @@ All operational models carry `laboratoryId` to guarantee laboratory-level data i
 Base URL prefix: `/api/v1`
 
 ### Authentication
-- `POST /api/v1/auth/login` - Staff login; returns JWT access token.
+- `POST /api/v1/auth/login` returns `data.user`, a 15-minute JWT in `data.token`, session metadata and an HttpOnly cookie. Old JWTs without a session require a fresh login.
+- `POST /api/v1/auth/refresh` rotates the cookie and returns a new JWT. The seven-day deadline is fixed at login. Only one concurrent refresh can succeed. A duplicate of the immediately preceding cookie within five seconds gets 409 without credentials. Later reuse revokes the session.
+- `POST /api/v1/auth/activity` takes a bearer token and records foreground user input. Only login and activity start the 30-minute idle window. Background polling, page loads and refreshes do not extend it.
+- `POST /api/v1/auth/logout` revokes the current session. Password changes revoke all sessions for that user.
+- Use credentialed requests for login, refresh and logout with `X-SKDC-CSRF: 1`. Send optional `X-Session-Id` on refresh and logout to guard against account switches. Use bearer authentication for protected operations.
 - `GET /api/v1/me` - Read current user profile and laboratory context.
 
 ### Patients
@@ -285,9 +289,16 @@ PORT=5000
 NODE_ENV=development
 MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/skdc?retryWrites=true&w=majority
 JWT_SECRET=replace_with_a_long_random_secret
-JWT_EXPIRES_IN=1d
+AUTH_COOKIE_SECURE=false
+AUTH_COOKIE_SAMESITE=lax
 CLIENT_URL=http://localhost:5173,http://localhost:3000
 ```
+
+For production set `NODE_ENV=production`, a private random `JWT_SECRET` generated from at least 32 random bytes, and exact comma-separated HTTPS origins in `CLIENT_URL` without trailing slashes. Use the same secret across workers. The old `JWT_EXPIRES_IN` setting is ignored. Production always uses Secure host-only cookies. Prefer the same site for the app and API. Cross-site deployments require `AUTH_COOKIE_SAMESITE=none` and browsers that allow third-party cookies. Set frontend `VITE_API_BASE_URL` to the API URL including `/api/v1` if using a separate origin.
+
+Startup creates the session indexes, including TTL cleanup, and no longer runs the seeder. Verify MongoDB index permissions. Configure reset email credentials and use a shared login rate limit at the gateway for multiple workers. The built-in limiter uses process memory.
+
+Run `node --test tests/auth.production.test.js tests/auth.integration.js` with `mongod` on PATH or set `MONGOD_PATH` to the executable. Integration tests use a separate loopback server and fresh temporary database directory. For the browser test, build the sibling frontend with `npm run build -- --outDir .partial-build` and run `node tests/auth-browser.mjs` there. Set `CHROME_PATH` if Chrome is outside the default Windows location. The older `npm test` and LIMS runner invoke seeding and must be kept away from existing data.
 
 ---
 

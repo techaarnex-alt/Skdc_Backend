@@ -121,6 +121,25 @@ router.post('/:id/import-draft', params, handle((req) => transaction(async (sess
   await audit(req, record, 'IMPORT_DRAFT', session);
   return record;
 })));
+router.get('/examples', handle(async () => {
+  const keys = new Set(['mcv', 'mch', 'mchc', 'globulin', 'ag-ratio', 'indirect-bilirubin', 'non-hdl', 'tc-hdl', 'ldl-hdl']);
+  return require('../constants/formulaDrafts').filter(item => keys.has(item.key))
+    .map(({ key, sample, ...definition }) => {
+      if (key === 'mchc') {
+        definition.decimalPlaces = 1;
+        sample = { ...sample, expected: Number(sample.expected.toFixed(1)) };
+      }
+      return { key, definition, sample };
+    });
+}));
+router.get('/mapping-plan', handle(async (req) => {
+  const plan = await require('../services/bulkFormula.service').review(req.laboratoryId);
+  return req.query.summary === '1' ? plan : plan.rows.filter(row => row.status === 'ready');
+}));
+router.post('/mapping-plan', validate(Joi.object({
+  confirmed: Joi.boolean().valid(true).required(),
+  tokens: Joi.array().items(Joi.string().hex().length(64)).unique().min(1).max(500).required(),
+})), handle(req => require('../services/bulkFormula.service').apply(req)));
 router.get('/:id', params, handle(get));
 router.get('/:id/usages', params, handle(async (req) => {
   await get(req);

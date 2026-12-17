@@ -38,6 +38,7 @@ const sendOtpEmail = async ({ toEmail, toName, otp }) => {
   };
 
   if (!isConfigured) {
+    if (env.NODE_ENV === 'production') throw new Error('Password reset email is not configured.');
     logger.warn('[EmailService] EmailJS credentials not set in .env. OTP generated in dev/test mode:', {
       toEmail,
       otp,

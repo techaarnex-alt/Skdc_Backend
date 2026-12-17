@@ -7,7 +7,7 @@ const ERROR_CODES = require('../constants/errorCodes');
 const { getResultFlag } = require('../utils/referenceRange');
 const { isDeepStrictEqual } = require('node:util');
 
-async function snapshotConfigurations(laboratoryId, rows, session, { formulasOnly = false, refreshStale = false } = {}) {
+async function snapshotConfigurations(laboratoryId, rows, session, { formulasOnly = false, refreshStale = false, issues = {} } = {}) {
   const configs = await ParameterConfiguration.find({
     laboratoryId, testId: { $in: rows.flatMap((row) => [row.bookableTestId, row.testId].filter(Boolean).map(String)) }, approved: { $exists: true },
   }).session(session).lean();
@@ -23,16 +23,29 @@ async function snapshotConfigurations(laboratoryId, rows, session, { formulasOnl
       (row.parameterDefId === row.bookableTestId ? byId.get(JSON.stringify([row.bookableTestId, 'primary'])) : null);
     const inherited = row.testId && byId.get(JSON.stringify([String(row.testId), 'primary']));
     const result = config?.result || (inherited?.result?.control !== 'calculated' ? inherited?.result : undefined);
-    const formula = config?.formula && byFormulaId.get(config.formula.formulaId);
+    const formula = config?.formula && byFormulaId.get(String(config.formula.formulaId));
     const version = formula?.versions.find((item) => item.number === config.formula.version && item.approvedAt);
     const active = version && formula.activeVersion === config.formula.version;
-    if (formulasOnly && !active) continue;
     const snapshot = row.formulaSnapshot;
-    const refreshable = refreshStale && !row.calculationOverride && !row.calculationSourceSelections &&
-      (snapshot ? snapshot.disabled || String(snapshot.formulaId) !== String(config?.formula?.formulaId) ||
-        snapshot.version !== config?.formula?.version || !isDeepStrictEqual(snapshot.bindings, config?.formula?.bindings)
-        : row.resultConfig?.control === 'calculated');
-    if (formulasOnly && (snapshot || row.resultConfig) && !refreshable) continue;
+    const broken = snapshot && (snapshot.disabled || !snapshot.definition || !Array.isArray(snapshot.bindings));
+    if (formulasOnly && !active) {
+      if (broken || (!snapshot && row.resultConfig?.control === 'calculated')) {
+        issues[String(row._id)] = !config?.formula ? 'No approved formula assignment for this parameter.'
+          : !formula ? 'The assigned formula no longer exists in this laboratory. Review the parameter mapping.'
+          : !version ? 'The assigned formula version is missing or unapproved.'
+          : 'The assigned version is inactive. Review activation and the parameter mapping.';
+      }
+      continue;
+    }
+    const changedApproval = snapshot && !row.collectionVerification &&
+      String(snapshot.formulaId) === String(config.formula.formulaId) &&
+      (snapshot.version !== config.formula.version || !isDeepStrictEqual(snapshot.bindings, config.formula.bindings));
+    const refreshable = broken || changedApproval || (refreshStale && snapshot && (
+      String(snapshot.formulaId) !== String(config.formula.formulaId) ||
+      snapshot.version !== config.formula.version || !isDeepStrictEqual(snapshot.bindings, config.formula.bindings) ||
+      snapshot.outputDecimalPlaces !== config.formula.outputDecimalPlaces));
+    if (formulasOnly && (row.calculationOverride || row.calculationSourceSelections ||
+        row.selectedOptions?.length || row.resultDisplay?.trim() || (snapshot && !refreshable))) continue;
     if (!result && !config?.formula) continue;
     applied++;
     row.resultConfig = result;
@@ -44,6 +57,7 @@ async function snapshotConfigurations(laboratoryId, rows, session, { formulasOnl
       row.resultDisplay = undefined;
     }
     if (config?.formula) {
+      row.collectionVerification = undefined;
       row.formulaSnapshot = { ...config.formula, definition: version?.definition,
         disabled: !version || formula.activeVersion !== config.formula.version };
       if (version && !row.unitSnapshot?.trim()) row.unitSnapshot = version.definition.outputUnit;
@@ -95,7 +109,7 @@ function recalculate(report) {
       if (overrideInputSignature !== undefined) {
         row.calculationOverride = { ...row.calculationOverride, inputSignature: overrideInputSignature };
       }
-      row.calculation = calculation;
+      row.calculation = { ...calculation, calculatedAt: new Date() };
       row.value = result.value != null ? String(result.value) : '';
       row.resultDisplay = row.value;
     } else if (!row.formulaSnapshot) {

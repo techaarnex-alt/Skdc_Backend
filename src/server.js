@@ -1,7 +1,6 @@
 const app = require('./app');
 const env = require('./config/env');
 const { connectDB, disconnectDB } = require('./config/db');
-const { seedInitialData } = require('./utils/seeder');
 const logger = require('./utils/logger');
 
 let server;
@@ -10,9 +9,8 @@ const startServer = async () => {
   try {
     // Connect to database
     await connectDB();
-
-    // Auto-seed required default records (laboratory, admin user, curated tests, groups, doctors)
-    await seedInitialData();
+    // Production disables Mongoose autoIndex. Only create the auth session indexes.
+    await require('./models/AuthSession').createIndexes();
 
     server = app.listen(env.PORT, () => {
       logger.info(`[Server] Shree Krishna Diagnostic Center backend running in ${env.NODE_ENV} mode on port ${env.PORT}`);

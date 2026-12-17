@@ -1,43 +1,13 @@
-const jwt = require('jsonwebtoken');
-const env = require('../config/env');
+const sessions = require('../services/session.service');
 const ApiError = require('../utils/ApiError');
 const ERROR_CODES = require('../constants/errorCodes');
-const User = require('../models/User');
-
-const authenticate = async (req, res, next) => {
-  try {
-    let token = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
-    }
-
-    if (!token) {
-      return next(ApiError.unauthorized('Authentication token is required', ERROR_CODES.UNAUTHORIZED));
-    }
-
-    let decoded;
-    try {
-      decoded = jwt.verify(token, env.JWT_SECRET);
-    } catch (err) {
-      if (err.name === 'TokenExpiredError') {
-        return next(ApiError.unauthorized('Token has expired, please log in again', ERROR_CODES.UNAUTHORIZED));
-      }
-      return next(ApiError.unauthorized('Invalid authentication token', ERROR_CODES.UNAUTHORIZED));
-    }
-
-    const user = await User.findById(decoded.id).select('+password');
-    if (!user || !user.isActive) {
-      return next(ApiError.unauthorized('User account not found or deactivated', ERROR_CODES.UNAUTHORIZED));
-    }
-
-    req.user = user;
-    req.laboratoryId = user.laboratoryId;
-    next();
-  } catch (error) {
-    next(error);
-  }
-};
+async function authenticate(req, res, next) {
+  const { user, sid } = await sessions.verify(req.headers.authorization);
+  req.user = user;
+  req.sessionId = sid;
+  req.laboratoryId = user.laboratoryId;
+  next();
+}
 
 const authorize = (...allowedRoles) => {
   return (req, res, next) => {
@@ -60,20 +30,11 @@ const authorize = (...allowedRoles) => {
 
 const optionalAuth = async (req, res, next) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.split(' ')[1];
-      const decoded = jwt.verify(token, env.JWT_SECRET);
-      const user = await User.findById(decoded.id);
-      if (user && user.isActive) {
-        req.user = user;
-        req.laboratoryId = user.laboratoryId;
-      }
-    }
-  } catch (_) {
-    // Proceed without throwing for optional auth (e.g., logout with expired token)
+    await authenticate(req, res, next);
+  } catch (error) {
+    if (error.statusCode !== 401) return next(error);
+    next();
   }
-  next();
 };
 
 module.exports = {

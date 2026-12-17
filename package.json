@@ -5,7 +5,7 @@
   "main": "src/server.js",
   "type": "commonjs",
   "scripts": {
-    "dev": "nodemon src/server.js",
+    "dev": "nodemon --watch src --watch .env --ext js,json,env src/server.js",
     "start": "node src/server.js",
     "swagger": "node scripts/generateSwagger.js",
     "seed": "node -e \"require('./src/config/db').connectDB().then(() => require('./src/utils/seeder').seedInitialData()).then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });\"",

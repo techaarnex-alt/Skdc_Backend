@@ -1,3 +1,4 @@
+const sessions = require('../services/session.service');
 const catchAsync = require('../utils/catchAsync');
 const { sendSuccess } = require('../utils/response');
 const authService = require('../services/auth.service');
@@ -5,7 +6,7 @@ const authService = require('../services/auth.service');
 const login = catchAsync(async (req, res) => {
   const { username, email, password } = req.body;
   const identifier = username || email;
-  const result = await authService.login(identifier, password, req);
+  const result = await authService.login(identifier, password, req, res);
   return sendSuccess(res, 200, 'Login successful', result);
 });
 
@@ -47,11 +48,14 @@ const resetPassword = catchAsync(async (req, res) => {
 });
 
 const logout = catchAsync(async (req, res) => {
+  await sessions.logout(req, res);
   const result = await authService.logout(req.user, req);
   return sendSuccess(res, 200, 'Logged out successfully', result);
 });
 
 module.exports = {
+  refresh: catchAsync(async (req, res) => sendSuccess(res, 200, 'Session refreshed', await sessions.refresh(req, res))),
+  activity: catchAsync(async (req, res) => sendSuccess(res, 200, 'Activity recorded', await sessions.activity(req.sessionId))),
   login,
   logout,
   getMe,

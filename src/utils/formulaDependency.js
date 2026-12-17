@@ -4,6 +4,9 @@ const referenceId = (value) => String(value?.$oid || value || '');
 const normalizeClinicalName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const CLINICAL_DEPENDENCY_ALIASES = {
+  plt: ['plt', 'plateletcount', 'platelets', 'totalplateletcount'],
+  mpv: ['mpv', 'meanplateletvolume', 'meanplateletvolumempv'],
+  plcr: ['plcr', 'plateletlargecellratio', 'plateletlargecellratioplcr'],
   hb: ['hb', 'haemoglobin', 'hemoglobin', 'hbgdl'],
   rbc: ['rbc', 'rbccount', 'totalrbccount', 'redbloodcellcount'],
   hct: ['hct', 'hematocrithct', 'haematocrithct', 'hematocritvaluehct', 'packedcellvolumepcv', 'pcv', 'hematocrit'],
@@ -33,7 +36,7 @@ const CLINICAL_DEPENDENCY_ALIASES = {
   bun: ['bun', 'bloodureanitrogen', 'bloodureanitrogenbun', 'bunbloodureanitrogen'],
   creatinine: ['creatinine', 'serumcreatinine', 'screatinine'],
   serumCreatinine: ['creatinine', 'serumcreatinine', 'screatinine'],
-  egfr: ['egfr', 'estimatedglomerularfiltrationrate', 'egfrckdepi2021'],
+  egfr: ['egfr', 'estimatedgfr', 'estimatedglomerularfiltrationrate', 'egfrckdepi2021'],
   hba1c: ['hba1c', 'glycosylatedhaemoglobin', 'glycosylatedhemoglobin', 'glycatedhemoglobin', 'a1c'],
   tc: ['tc', 'totalcholesterol', 'cholesteroltotal', 'serumcholesterol'],
   totalCholesterol: ['tc', 'totalcholesterol', 'cholesteroltotal', 'serumcholesterol'],
@@ -95,10 +98,12 @@ function resolveDependencyCandidates(items, binding, outputRow, dependency = nul
   const exact = items.filter((item) =>
     referenceId(item._id || item.reportItemId) !== outputId &&
     selectorMatches(binding, item) &&
+    (!item.patientId || !outputRow.patientId || String(item.patientId) === String(outputRow.patientId)) &&
     (!context || !item.specimenContext || sameContext(context, item.specimenContext)) &&
     ((item.laboratoryId && outputRow.laboratoryId ? String(item.laboratoryId) === String(outputRow.laboratoryId) : true) &&
     (item.reportId && outputRow.reportId ? String(item.reportId) === String(outputRow.reportId) : true)));
-  if (exact.length || !['master', 'cross-service'].includes(binding.sourceType)) return exact;
+  if (exact.length || outputRow.formulaSnapshot?.formulaId ||
+      !['master', 'cross-service'].includes(binding.sourceType)) return exact;
 
   // Fallback only when exact ID binding finds zero rows in the current report (e.g. unlinked catalogue testId)
   return items.filter((item) =>

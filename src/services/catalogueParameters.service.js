@@ -6,6 +6,16 @@ const { normalizeClinicalName } = require('../utils/formulaDependency');
 const referenceId = (value) => String(value?.$oid || value || '');
 const parameterId = (parameter) => referenceId(parameter?.id || parameter?._id);
 
+// A nested panel is a container. Its leaves are result rows of the same billed service.
+function resultParameters(parameters) {
+  if (!Array.isArray(parameters)) return [];
+  return parameters.flatMap(parameter => {
+    const children = parameter?.parameters?.length ? parameter.parameters : parameter?.children;
+    if (Array.isArray(children) && children.length) return resultParameters(children);
+    return parameter?.name || parameterId(parameter) ? [parameter] : [];
+  });
+}
+
 function resolveParameterUnit(unit, masterUnit) {
   return typeof unit === 'string' && unit.trim() ? unit.trim() : (typeof masterUnit === 'string' ? masterUnit.trim() : '');
 }
@@ -86,6 +96,7 @@ async function withEffectiveParameterUnits(laboratoryId, parameters, session = n
 module.exports = {
   referenceId,
   parameterId,
+  resultParameters,
   loadLinkedMasters,
   loadMastersByName,
   findUniqueMasterForParam,

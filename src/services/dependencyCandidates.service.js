@@ -1,13 +1,13 @@
 const Test = require('../models/Test');
 const TestGroup = require('../models/TestGroup');
-const { parameterId, resolveParameterUnit } = require('./catalogueParameters.service');
+const { parameterId, resultParameters, resolveParameterUnit } = require('./catalogueParameters.service');
 const { selectorMatches, sameContext, referenceId } = require('../utils/formulaDependency');
 const { convert } = require('./formula.service');
 
 async function listDependencyCandidates(laboratoryId, dependency, search = '', session = null) {
   const scope = { $or: [{ laboratoryId }, { laboratoryId: null }] };
   const masters = await Test.find({ ...scope, isActive: { $ne: false } }).sort({ name: 1 }).session(session).lean();
-  const groups = await TestGroup.find({ ...scope, isActive: { $ne: false } }).sort({ laboratoryId: -1 }).session(session).lean();
+  const groups = await TestGroup.find(scope).sort({ laboratoryId: -1 }).session(session).lean();
   const byId = new Map(masters.map((master) => [String(master._id), master]));
   const entries = masters.map((master) => ({
     sourceType: 'master', masterTestId: String(master._id), name: master.name || master.investigation,
@@ -17,11 +17,11 @@ async function listDependencyCandidates(laboratoryId, dependency, search = '', s
   for (const group of groups) {
     for (const service of [...(group.tests || []), ...(group.panels || [])]) {
       const serviceId = parameterId(service);
-      if (!serviceId || visited.has(serviceId)) continue;
+      if (!serviceId || service.isActive === false || visited.has(serviceId)) continue;
       visited.add(serviceId);
-      for (const row of service.parameters || []) {
+      for (const row of resultParameters(service.parameters)) {
         const id = parameterId(row);
-        if (!id) continue;
+        if (!id || row.isActive === false) continue;
         const master = byId.get(referenceId(row.testId));
         entries.push({ sourceType: 'cross-service', sourceTestId: serviceId, parameterId: id,
           masterTestId: master && String(master._id), masterName: master?.name,
