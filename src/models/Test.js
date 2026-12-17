@@ -77,6 +77,11 @@ const testSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    sampleType: {
+      type: String,
+      trim: true,
+      default: 'Blood',
+    },
     temperature: {
       type: String,
       trim: true,
