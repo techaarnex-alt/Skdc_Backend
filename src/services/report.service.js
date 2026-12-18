@@ -531,6 +531,7 @@ const createReport = async (laboratoryId, data, actor = null, req = null, parent
           inputType: p.inputType || t.inputType || 'numeric',
           optional: Boolean(p.optional),
           value: p.defaultResult ?? '',
+          showTextRemark: p.showTextRemark !== false,
           isOutOfRange: false,
           remark: '',
           displayOrder: reportItems.length,

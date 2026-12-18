@@ -273,6 +273,7 @@ const getTestById = async (laboratoryId, testId) => {
       defaultResult: p.defaultResult || '',
       inputType: p.inputType || 'numeric',
       optional: Boolean(p.optional),
+      showTextRemark: p.showTextRemark !== false,
       linkedDetails: linkedDoc || null,
     };
   });
@@ -318,6 +319,7 @@ const createTest = async (laboratoryId, categoryName, testData, user = null, req
     referenceRange: p.referenceRange || '',
     defaultResult: p.defaultResult || '',
     inputType: p.inputType || 'numeric',
+    showTextRemark: p.showTextRemark !== false,
     rate: Number(p.rate) || 0,
     optional: Boolean(p.optional),
     status: p.status || 'active',
@@ -413,6 +415,7 @@ const updateTest = async (laboratoryId, testId, updateData, user = null, req = n
         testId: p.testId ? (mongoose.isValidObjectId(p.testId) ? new mongoose.Types.ObjectId(p.testId) : p.testId) : null,
         unit: p.unit || '',
         referenceRange: p.referenceRange || '',
+        showTextRemark: p.showTextRemark !== false,
         defaultResult: p.defaultResult || '',
         inputType: p.inputType || 'numeric',
         rate: Number(p.rate) || 0,
@@ -731,6 +734,7 @@ const addParameter = async (laboratoryId, testId, paramData) => {
   }
 
   const params = Array.isArray(targetTest.parameters) ? targetTest.parameters : [];
+  
   const maxOrder = params.reduce((max, p) => Math.max(max, p.order || 0), 0);
   const newParamId = new mongoose.Types.ObjectId().toString();
 
@@ -742,6 +746,7 @@ const addParameter = async (laboratoryId, testId, paramData) => {
     testId: paramData.testId ? (mongoose.isValidObjectId(paramData.testId) ? new mongoose.Types.ObjectId(paramData.testId) : paramData.testId) : null,
     unit: paramData.unit || '',
     referenceRange: paramData.referenceRange || '',
+    showTextRemark: paramData.showTextRemark !== false,
     defaultResult: paramData.defaultResult || '',
     inputType: paramData.inputType || 'numeric',
     rate: Number(paramData.rate) || 0,
@@ -797,6 +802,8 @@ const updateParameter = async (laboratoryId, testId, paramId, paramData) => {
     testId: paramData.testId !== undefined ? (paramData.testId && mongoose.isValidObjectId(paramData.testId) ? new mongoose.Types.ObjectId(paramData.testId) : paramData.testId) : existingParam.testId,
     unit: paramData.unit !== undefined ? paramData.unit : existingParam.unit,
     referenceRange: paramData.referenceRange !== undefined ? paramData.referenceRange : existingParam.referenceRange,
+    showTextRemark: paramData.showTextRemark !== undefined ? Boolean(paramData.showTextRemark) : existingParam.showTextRemark !== false,
+
     defaultResult: paramData.defaultResult !== undefined ? paramData.defaultResult : existingParam.defaultResult,
     inputType: paramData.inputType || existingParam.inputType || 'numeric',
     rate: paramData.rate !== undefined ? Number(paramData.rate) : existingParam.rate,
