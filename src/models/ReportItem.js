@@ -61,6 +61,7 @@ const reportItemSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    showTextRemark: { type: Boolean, default: true },
     remark: {
       type: String,
       trim: true,

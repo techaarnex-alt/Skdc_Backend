@@ -740,6 +740,14 @@ const applyObservations = (report, inputs, actor) => {
       setObservedValue(row, input);
     }
     if (input.remark !== undefined) row.remark = input.remark.trim();
+    if (input.showTextRemark !== undefined) {
+      if (row.inputType !== 'text' || row.formulaSnapshot || row.widal ||
+          row.testType === 'document' || row.legacyResultOptions?.length ||
+          (row.resultConfig?.control && !['text', 'textarea'].includes(row.resultConfig.control))) {
+        throw ApiError.badRequest('Only text remarks have a report visibility setting.');
+      }
+      row.showTextRemark = input.showTextRemark;
+    }
   }
   validateWidal(report);
   recalculate(report);
@@ -1074,6 +1082,9 @@ const finalizeReport = async (laboratoryId, reportId, data = {}, actor = null, r
   const confirmed = data.allowPartial === true && data.confirmPartial === true;
   const filled = report.items.filter(item => String(item.value ?? '').trim());
   if (!filled.length) throw ApiError.badRequest('Enter at least one observed result.');
+  if (filled.every(item => item.inputType === 'text' && item.showTextRemark === false)) {
+    throw ApiError.badRequest('Show at least one result in the report before finalising.');
+  }
   if (confirmed) {
     const invalid = report.items.filter(item =>
       (item.formulaSnapshot || item.resultConfig?.control === 'calculated') &&

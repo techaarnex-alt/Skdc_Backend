@@ -3,6 +3,33 @@ const assert = require('node:assert/strict');
 const request = require('supertest');
 const fixture = require('./authFixture');
 
+test('text remarks retain multiline content and visibility across draft and final reads', () => fixture(async ({ app, user, credentials }) => {
+  const Report = require('../src/models/Report');
+  user.role = 'pathologist';
+  await user.save();
+  process.env.REPORT_FINALISE_HASH = require('bcryptjs').hashSync('synthetic', 4);
+  const api = request(app);
+  const login = await api.post('/api/v1/auth/login').send(credentials).expect(200);
+  const auth = req => req.auth(login.body.data.token, { type: 'bearer' });
+  const report = await Report.create({
+    laboratoryId: user.laboratoryId, patientId: user._id, reportNumber: 'TEXT-01',
+    patientSnapshot: { name: 'Synthetic', age: 35, gender: 'Male' },
+    items: [{testNameSnapshot:'Count', inputType:'numeric'},
+      {testNameSnapshot:'Picture', inputType:'text', optional:true}]
+  });
+  const url = '/api/v1/reports/' + report.id;
+  const items = [{reportItemId:report.items[0].id, value:'3'},
+    {reportItemId:report.items[1].id, value:'Line one\nLine two', showTextRemark:false}];
+  const save = await auth(api.patch(url + '/results')).send({items, expectedVersion:report.version}).expect(200);
+  const read = async () => (await auth(api.get(url)).expect(200)).body.data.items[1];
+  assert.equal((await read()).showTextRemark, false);
+  assert.equal((await read()).value, items[1].value);
+  await auth(api.post(url + '/finalize')).send({items, expectedVersion:save.body.data.version,
+    finalisationPassword:'synthetic'}).expect(200);
+  assert.equal((await read()).showTextRemark, false);
+  assert.equal((await read()).value, items[1].value);
+}));
+
 test('Widal stays Final after reads, refresh and rejected corrections', () => fixture(async ({ app, user, credentials }) => {
   const Report = require('../src/models/Report');
   user.role = 'pathologist';

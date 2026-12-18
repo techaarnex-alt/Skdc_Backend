@@ -39,6 +39,7 @@ const resultItemSchema = Joi.object({
   unit: Joi.string().trim().allow(''),
   referenceRange: Joi.string().trim().allow(''),
   remark: Joi.string().trim().allow(''),
+  showTextRemark: Joi.boolean().strict(),
 });
 
 const updateResultsSchema = Joi.object({
